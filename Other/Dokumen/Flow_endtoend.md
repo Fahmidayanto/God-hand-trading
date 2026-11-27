@@ -1,3 +1,10 @@
+> **Catatan Sinkronisasi Kode Aktual (`god-hand-trading`):**
+> - **2 Jalur Terpisah:** Jalur **Backend CSV Watcher** (`csv_watcher_service.py` -> `orchestrator_service.py`) hanya menyimpan keputusan ke NeonDB (`agent_decisions`, `trade_executed = False`) + sync LanceDB; **tidak memanggil ExecutionAgent**. Eksekusi order nyata (`paper`/`live`) berjalan di proses terpisah `trading_system.py`.
+> - **Voting 3 Agen (`0.85`):** Hanya `MSA (0.25) + ML (0.40) + Sentiment (0.20) = 0.85`. **Risk Management bukan anggota voting** (tidak punya bobot 15%), melainkan *post-approval gate* di Step 5.
+> - **Event CHoCH:** Di `market_structure_agent.py`, `CHoCH` adalah *aggressive entry trigger* (`_on_choch_confirmed`, langsung `BUY`/`SELL` jika `confidence >= 0.60`), bukan selalu `HOLD`.
+> - **Model ML Aktif (`filter_latest`):** `regression_v8_final_price_ratio_normalized` memakai **Ridge (MFE) + RandomForest (MAE)**, denormalisasi **Price-Ratio (`entry_price / 4500.0`)**, gate `rr_gate_threshold = 1.0`, News Blackout Veto, High-Spread Veto (`> 35.0` pts), dan Weekend Lot Penalty (`-50%`).
+> - **LLM MSA vs Council:** `enable_llm_msa=True` aktif di production entry point; `enable_llm_council=False` (OFF default, dan jika aktif hanya mengevaluasi saat `BOS_TRIGGERED`).
+
 ## 📐 ARCHITECTURE OVERVIEW (HYBRID APPROACH)
 ```
 ┌─────────────────────────────────────────────────────────────────────────┐
@@ -482,21 +489,22 @@ ORCHESTRATOR AGENT
     ├─ Terima data real-time
     └─ Trigger 4 agents
     ↓
-4 AGENTS (Parallel)
-    ├─ Market Structure Agent (25%)
-    ├─ ML Prediction Agent (40%)
-    ├─ Risk Management Agent (15%)
-    └─ Sentiment Agent (20%)
+3 VOTING AGENTS (Total Bobot = 0.85)
+    ├─ Market Structure Agent (25% / 0.25) + LLM MSA (review konteks)
+    ├─ ML Prediction Agent (40% / 0.40) — v8 Ridge (MFE) + RF (MAE)
+    └─ Sentiment Agent (20% / 0.20) — 9-Tier LLM + Keyword fallback
     ↓
-CONSENSUS ENGINE
-    ├─ Weighted voting
-    └─ Buat keputusan
+CONSENSUS ENGINE (skor / 0.85 >= 60%)
+    ├─ Weighted voting + Hard/Soft MSA Veto
+    └─ Buat keputusan (BUY / SELL / HOLD)
+    ↓ (hanya jika APPROVED)
+RISK MANAGEMENT AGENT (Post-Approval Gate — BUKAN voting)
+    ├─ Hitung lot, SL/TP (override v8 MFE/MAE + lot mult 1.0x-4.0x)
+    └─ Validasi batas risiko (<= 5% saldo, SL <= 500 pips)
     ↓
-EXECUTION AGENT
-    ├─ order_send()
-    └─ Eksekusi trading
-    ↓
-MetaTrader5.exe (Place Orders)
+OUTPUT:
+    ├─ Jalur Backend Watcher -> INSERT agent_decisions (trade_executed = False)
+    └─ Jalur trading_system.py -> ExecutionAgent -> MT5 order_send() + SQLite log
 ```
 
 ---
@@ -1130,11 +1138,12 @@ Dia hasil: "Lot: 0.5 | SL: 2350.00 | TP: 2360.00 | RR: 1:2"
 Contoh: ✅ Approved | Lot: 0.50 | SL: 2350.25 | TP: 2360.75 | Risk: 1:2.5
 ```
 
-**Bobot vote:** 15% dari total keputusan
+**Bobot vote:** **0% (Post-Approval Gate — TIDAK ikut voting konsensus)**
 
 ```
-Catatan: Risk Agent punya "veto power"!
-Jika signal BUY/SELL tapi risk terlalu besar → REJECT!
+Catatan: Risk Management Agent berjalan di Step 5 SETELAH Consensus Engine menyetujui sinyal.
+Dia menghitung lot, SL/TP (termasuk dynamic override MFE/MAE + lot multiplier 1.0x-4.0x untuk ML v8),
+dan punya hak veto penuh: jika risiko melebihi batas (risk > 5% saldo / SL > 500 pips / tier NO_TRADE) -> REJECT (HOLD)!
 ```
 
 ---
@@ -1169,96 +1178,42 @@ Contoh: ✅ Final Signal: BUY | Adjusted Confidence: 0.78
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│            ORCHESTRATOR VOTING SESSION                       │
+│            ORCHESTRATOR VOTING SESSION (3 AGEN)             │
 └─────────────────────────────────────────────────────────────┘
 
-Semua 4 agents sudah selesai analisis.
-Sekarang giliran Orchestrator mengitung voting mereka.
+3 agen voting selesai analisis (Risk Management dijalankan SETELAH voting):
 
-STEP 1: KUMPULKAN SUARA SEMUA AGENTS
-═══════════════════════════════════════
-
-Market Structure Agent:
-├─ Signal: BUY
-├─ Confidence: 0.85
-└─ Bobot: 25%
-
-ML Prediction Agent:
-├─ Signal: BUY
-├─ Confidence: 0.92
-└─ Bobot: 40% ⭐ (PALING BERAT)
-
-Risk Management Agent:
-├─ Signal: APPROVED (okay untuk trade)
-├─ Confidence: 0.80
-└─ Bobot: 15%
-
-Sentiment Agent:
-├─ Signal: BUY
-├─ Confidence: 0.75
-└─ Bobot: 20%
-
+STEP 1: KUMPULKAN SUARA 3 AGEN VOTING
+═════════════════════════════════════
+Market Structure Agent : Signal BUY | Confidence 0.85 | Bobot 0.25 (25%)
+ML Prediction Agent    : Signal BUY | Confidence 0.90 | Bobot 0.40 (40%)
+Sentiment Agent        : Signal BUY | Confidence 0.815| Bobot 0.20 (20%)
+Total Bobot Maksimal   : 0.25 + 0.40 + 0.20 = 0.85
 
 STEP 2: HITUNG WEIGHTED SCORE
-═════════════════════════════════
-
-Formula:
-Vote Score = (Signal Confidence × Agent Weight) + ...
-
-BUY Score:
-= (0.85 × 0.25) + (0.92 × 0.40) + (0.80 × 0.15) + (0.75 × 0.20)
-= 0.2125 + 0.368 + 0.12 + 0.15
-= 0.8405 ← SCORE UNTUK BUY
-
-SELL Score:
-= (0.00 × 0.25) + (0.00 × 0.40) + (0.00 × 0.15) + (0.00 × 0.20)
-= 0.0 ← SCORE UNTUK SELL
-
-HOLD Score:
-= sisanya atau jika tidak ada signal jelas
-
-
-STEP 3: TENTUKAN WINNING SIGNAL
-═════════════════════════════════
-
-Winning Signal = Signal dengan score tertinggi
-Final Signal = BUY (score 0.8405 adalah tertinggi)
-Final Confidence = 84.05%
-
-
-STEP 4: CEK CONSENSUS LEVEL
 ═════════════════════════════
+BUY Score = (0.85 x 0.25) + (0.90 x 0.40) + (0.815 x 0.20)
+          = 0.2125 + 0.3600 + 0.1630
+          = 0.7355
 
-Consensus % = Final Score / Total Possible × 100%
+STEP 3: CEK VETO & BYPASS
+═════════════════════════
+- Jika MSA == HOLD -> Hard Veto ke HOLD
+- Jika veto_mode == "soft" dan MSA conf < 0.60 -> bypass hanya jika ML expected_rr >= 1.35
 
-Rumus:
-Consensus % = 0.8405 / (0.25 + 0.40 + 0.15 + 0.20) × 100%
-            = 0.8405 / 1.0 × 100%
-            = 84.05%
+STEP 4: HITUNG CONSENSUS % (PEMBAGI = 0.85)
+═══════════════════════════════════════════
+Consensus % = 0.7355 / 0.85 x 100% = 86.5% (STRONG)
+├─ >= 95% = UNANIMOUS
+├─ 80-94% = STRONG
+├─ 60-79% = MODERATE
+├─ 50-59% = WEAK
+└─ < 50%  = NO CONSENSUS
 
-Consensus Level:
-├─ 95%+ = UNANIMOUS (semua sepakat)
-├─ 80-94% = STRONG (mayoritas besar sepakat) ⭐ KITA DI SINI
-├─ 60-79% = MODERATE (cukup sepakat)
-├─ 50-59% = WEAK (agak ragu-ragu)
-└─ <50% = NO CONSENSUS (tidak ada keputusan)
-
-
-STEP 5: APPROVAL CHECK
-═══════════════════════
-
-Threshold Default = 60% (bisa dikonfigurasi)
-
-Karena Final Confidence (84.05%) ≥ Threshold (60%):
-✅ APPROVED! Trade akan dilanjutkan ke Risk Management
-
-
-Hasil Voting:
-✅ Final Signal: BUY
-✅ Confidence: 84.05%
-✅ Consensus: STRONG
-✅ Approved: YES
-❌ Reasoning: "Consensus STRONG (84.05%). Semua agents setuju BUY."
+STEP 5: APPROVAL CHECK -> LANJUT KE RISK MANAGEMENT GATE
+════════════════════════════════════════════════════════
+Threshold Default = 60% (0.60)
+Karena 86.5% >= 60% dan sinyal BUY -> APPROVED -> diteruskan ke Risk Management Agent.
 ```
 
 ---
@@ -1549,10 +1504,10 @@ WAKTU TOTAL: ~250ms (dari deteksi hingga order live)
 | Aspek | Keterangan |
 |-------|-----------|
 | **Peran** | Manager/Coordinator - merancang dan menjalankan rapat voting |
-| **Agents** | 4: Market Structure (25%), ML Prediction (40%), Risk (15%), Sentiment (20%) |
-| **Sistem** | Weighted voting + consensus engine |
+| **Agents** | 3 voting: Market Structure (25%), ML Prediction (40%), Sentiment (20%) = total 0.85; Risk Management = Post-Approval Gate |
+| **Sistem** | Weighted voting (pembagi 0.85) + MSA Hard/Soft Veto + Risk Management Gate |
 | **Threshold** | Default 60% confidence untuk approval |
-| **Execution** | Parallel (semua agents jalan bersamaan) |
+| **Execution** | MSA dulu -> ML & Sentiment paralel saat warmup (atau sekuensial saat trigger langsung) -> Consensus -> Risk Management |
 | **Speed** | ~250ms dari deteksi hingga order placement |
 | **Output** | JSON dengan voting details, agent results, position info |
 | **Veto** | Risk Management bisa reject meskipun signal approved |

@@ -942,7 +942,10 @@ int GetMaxSpreadForBar_M15(datetime barTime, int defaultSpread)
 void ExportMarketDataToCSV(ENUM_TIMEFRAMES tf, int barsToExport)
 {
     string tfStr = "M15";
-    if (tf == PERIOD_H1)       tfStr = "H1";
+    if (tf == PERIOD_M1)       tfStr = "M1";
+    else if (tf == PERIOD_M5)  tfStr = "M5";
+    else if (tf == PERIOD_M30) tfStr = "M30";
+    else if (tf == PERIOD_H1)  tfStr = "H1";
     else if (tf == PERIOD_H4) tfStr = "H4";
     else if (tf == PERIOD_D1) tfStr = "D1";
     else if (tf == PERIOD_W1) tfStr = "W1";
@@ -959,9 +962,12 @@ void ExportMarketDataToCSV(ENUM_TIMEFRAMES tf, int barsToExport)
     
     // Ambil EMA200 (hanya jika handle valid)
     int emaHandle = INVALID_HANDLE;
-    if (tf == PERIOD_M15)      emaHandle = handleEMA_M15;
-    else if (tf == PERIOD_H1) emaHandle = handleEMA_H1;
-    else if (tf == PERIOD_H4) emaHandle = handleEMA_H4;
+    if (tf == PERIOD_M1)        emaHandle = handleEMA_M1;
+    else if (tf == PERIOD_M5)  emaHandle = handleEMA_M5;
+    else if (tf == PERIOD_M15) emaHandle = handleEMA_M15;
+    else if (tf == PERIOD_M30) emaHandle = handleEMA_M30;
+    else if (tf == PERIOD_H1)  emaHandle = handleEMA_H1;
+    else if (tf == PERIOD_H4)  emaHandle = handleEMA_H4;
 
     double emaBuffer[];
     ArraySetAsSeries(emaBuffer, true);
@@ -1286,19 +1292,28 @@ void ExportAllData()
     // 5. Export Session Zone data (NEW)
     ExportSessionZoneToCSV();  // ✅ AKTIF - Menyimpan data sesi trading
     
-    // 6. Export market data M15 (5000 bars terakhir)
+    // 6. Export market data M1 (cukup untuk satu tahun penuh)
+    ExportMarketDataToCSV(PERIOD_M1, 600000);
+
+    // 7. Export market data M5 (cukup untuk satu tahun penuh)
+    ExportMarketDataToCSV(PERIOD_M5, 120000);
+
+    // 8. Export market data M15
     ExportMarketDataToCSV(PERIOD_M15, 50000000);
     
-    // 7. Export market data H1 (2000 bars terakhir)
+    // 9. Export market data M30 (cukup untuk satu tahun penuh)
+    ExportMarketDataToCSV(PERIOD_M30, 30000);
+
+    // 10. Export market data H1
     ExportMarketDataToCSV(PERIOD_H1, 20000000);
     
-    // 8. Export market data H4
+    // 11. Export market data H4
     ExportMarketDataToCSV(PERIOD_H4, 10000000);
     
-    // 9. Export market data D1 (Daily)
+    // 12. Export market data D1 (Daily)
     ExportMarketDataToCSV(PERIOD_D1, 5000000);
     
-    // 10. Export market data W1 (Weekly)
+    // 13. Export market data W1 (Weekly)
     ExportMarketDataToCSV(PERIOD_W1, 1000000);
 }
 
@@ -2206,7 +2221,10 @@ datetime lastTrailingBarTime_M15 = 0;
 static bool bosBullishJustLogged_M15 = false;
 
 // Variabel indikator
+int handleEMA_M1 = 0;   // Handle untuk EMA M1
+int handleEMA_M5 = 0;   // Handle untuk EMA M5
 int handleEMA_M15 = 0;  // Handle untuk EMA M15
+int handleEMA_M30 = 0;  // Handle untuk EMA M30
 double ema200_M15 = 0;  // Nilai EMA200 M15
 
 // Waktu terakhir bar HH/LL diproses
@@ -2273,10 +2291,10 @@ double lastClose_H1; // Harga close terakhir di H1
 //+------------------------------------------------------------------+
 input double LotSize_M15             = 0.05;  // [Lot Size] Volume Transaksi Setiap Entry Order (Default 0.05)
 input int    DefaultSL_Buy_M15       = 6000;  // [Batas SL] Maksimal Jarak SL Buy (Poin, 60 USD pada Base 4500)
-input int    DefaultTP_Buy_M15       = 9500;  // [TP Awal] Target Profit Buy Awal (Poin, 95 USD pada Base 3950 - Gridsearch Fase 3)
+input int    DefaultTP_Buy_M15       = 6000;  // [TP Awal] Target Profit Buy Awal (Poin, 60 USD pada Base 4500)
 input int    DefaultSL_Sell_M15      = 6000;  // [Batas SL] Maksimal Jarak SL Sell (Poin, 60 USD pada Base 4500)
-input int    DefaultTP_Sell_M15      = 9500;  // [TP Awal] Target Profit Sell Awal (Poin, 95 USD pada Base 3950 - Gridsearch Fase 3)
-input int    MinSL_Points_M15        = 700;   // [Batas Min SL] Minimal Jarak SL (Poin, 7 USD pada Base 3950 - Tidak Sensitif, Hasil Gridsearch)
+input int    DefaultTP_Sell_M15      = 6000;  // [TP Awal] Target Profit Sell Awal (Poin, 60 USD pada Base 4500)
+input int    MinSL_Points_M15        = 3000;  // [Batas Min SL] Minimal Jarak SL (Poin, 30 USD pada Base 4500)
 input int    SL_Buffer_Points_M15    = 2000;  // [Buffer SL] Jarak Tambahan di Luar Swing LL/HH (Poin, 20 USD pada Base 4500)
 
 // --- Parameter Legacy Entry 2 & 3 (Nonaktif: disamaratakan ke Default SL & TP) ---
@@ -2307,7 +2325,7 @@ input double ProfitTargetExit_USD_M15   = 300.0; // [Exit Profit USD] Target Nom
 
 // --- PRICE-RATIO DYNAMIC SCALING (OPSI 1) ---
 input bool   EnablePriceRatioScaling_M15 = true;   // [Dynamic Scaling] Skalakan Jarak SL/TP & Lot Proporsional terhadap Harga Emas
-input double BaseReferencePrice_M15      = 3950.0; // [Dynamic Scaling] Harga Acuan Baseline (3950.0 USD - Gridsearch Fase 3 Kalibrasi Tick 2019)
+input double BaseReferencePrice_M15      = 4500.0; // [Dynamic Scaling] Harga Acuan Baseline (Default: 4500.0 USD)
 
 //+------------------------------------------------------------------+
 //| Helper: Hitung Rasio Harga Acuan Emas (Opsi 1 Scaling)           |
@@ -2333,7 +2351,7 @@ double GetScaledLotSize_M15(double currentPrice)
 
 // --- TRAILING STOP & LOGGING M15 ---
 input bool EnableTrailingStop_M15    = true;  // [Trailing] Master: Aktifkan Dynamic Trailing Stop SL & TP (M15)
-input int  TrailingDistance_M15      = 2500;  // [Trailing] Jarak Dynamic Trailing Stop dari Harga Pasar (Poin, 25 USD pada Base 3950 - Gridsearch Fase 3 Robust)
+input int  TrailingDistance_M15      = 6000;  // [Trailing] Jarak Dynamic Trailing Stop dari Harga Pasar (Poin, 60 USD pada Base 4500)
 input int  TP_Expansion_Trigger_M15  = 2000;  // [Trailing] Sisa Jarak ke TP untuk Memicu Ekspansi (Poin, 20 USD pada Base 4500)
 input int  TP_Expansion_Min_M15      = 4000;  // [Trailing] Minimal Penambahan Jarak TP saat Diperluas (Poin, 40 USD pada Base 4500)
 input bool EnableTrailingLogs_M15    = false; // [Log] Tampilkan Rincian Kalkulasi Trailing Stop
@@ -3860,10 +3878,31 @@ void RedrawVisualsFromCSV()
 
 int OnInit()
 {
+    handleEMA_M1 = iMA(_Symbol, PERIOD_M1, MovingPeriod_M15, MovingShift_M15, MODE_EMA, PRICE_CLOSE);
+    if (handleEMA_M1 == INVALID_HANDLE)
+    {
+        Print("❌ Gagal membuat handle EMA200 untuk M1");
+        return INIT_FAILED;
+    }
+
+    handleEMA_M5 = iMA(_Symbol, PERIOD_M5, MovingPeriod_M15, MovingShift_M15, MODE_EMA, PRICE_CLOSE);
+    if (handleEMA_M5 == INVALID_HANDLE)
+    {
+        Print("❌ Gagal membuat handle EMA200 untuk M5");
+        return INIT_FAILED;
+    }
+
     handleEMA_M15 = iMA(_Symbol, PERIOD_M15, MovingPeriod_M15, MovingShift_M15, MODE_EMA, PRICE_CLOSE);
     if (handleEMA_M15 == INVALID_HANDLE)
     {
         Print("❌ Gagal membuat handle EMA200 untuk M15");
+        return INIT_FAILED;
+    }
+
+    handleEMA_M30 = iMA(_Symbol, PERIOD_M30, MovingPeriod_M15, MovingShift_M15, MODE_EMA, PRICE_CLOSE);
+    if (handleEMA_M30 == INVALID_HANDLE)
+    {
+        Print("❌ Gagal membuat handle EMA200 untuk M30");
         return INIT_FAILED;
     }
 
@@ -3899,7 +3938,7 @@ int OnInit()
         trade.LogLevel(LOG_LEVEL_ALL);
     }
 
-    Print("✅ EMA200 handle berhasil dibuat untuk M15 & H1");
+    Print("✅ EMA200 handle berhasil dibuat untuk M1, M5, M15, M30, H1 & H4");
 
     // ✅ SYNC BACKTEST CSV: Copy backtest history ke MQL5 sandbox SEBELUM load
     if (!MQLInfoInteger(MQL_TESTER) && !MQLInfoInteger(MQL_OPTIMIZATION))
@@ -4572,6 +4611,85 @@ bool LoadMarketStructureState()
     PrintFormat("   lastProcessedBarTime      = %s", TimeToString(g_LastProcessedBarTime_M15));
     Print("");
     
+    // ✅ FIX: Resume Fallback untuk MODE 2 BEARISH (Pasca CHoCH Bearish, LL terkonfirmasi, belum BoS)
+    // Tujuan: Lakukan rescan pencarian HH tertinggi di antara waktu CHoCH Bearish & LL terakhir
+    // agar lastAcceptedHH_M15 pulih ke Lower High asli (mis. 4374.67) alih-alih terkunci di pre-CHoCH HH.
+    if (chochBearish_M15 && llAfterChochConfirmedFlag_M15 && !bosBearishConfirmedFlag_M15)
+    {
+        absoluteHighestHH_M15 = -1;
+        timeAbsoluteHighestHH_M15 = 0;
+        absoluteHighFound_M15 = false;
+        bearishSearchCompleted_M15 = false;
+        
+        MqlRates rates_resume_M15[];
+        ArraySetAsSeries(rates_resume_M15, true);
+        int copied_resume = CopyRates(_Symbol, PERIOD_M15, 0, 500, rates_resume_M15);
+        if (copied_resume > 0)
+        {
+            double maxHH_BF = -1;
+            datetime maxHHTime_BF = 0;
+            for (int r = 0; r < copied_resume; r++)
+            {
+                if (time_choch_bearish_M15 > 0 && rates_resume_M15[r].time <= time_choch_bearish_M15) break;
+                if (lastTimeLL_M15 > 0 && rates_resume_M15[r].time > lastTimeLL_M15) continue;
+                if (maxHH_BF < 0 || rates_resume_M15[r].high > maxHH_BF)
+                {
+                    maxHH_BF = rates_resume_M15[r].high;
+                    maxHHTime_BF = rates_resume_M15[r].time;
+                }
+            }
+            if (maxHH_BF > 0)
+            {
+                lastAcceptedHH_M15 = maxHH_BF;
+                lastTimeHH_M15 = maxHHTime_BF;
+                absoluteHighestHH_M15 = maxHH_BF;
+                timeAbsoluteHighestHH_M15 = maxHHTime_BF;
+                absoluteHighFound_M15 = true;
+                postChoCH_HH_M15 = maxHH_BF;
+                time_postChoCH_HH_M15 = maxHHTime_BF;
+                PrintFormat("🔄 [RESUME MODE 2 BEARISH M15] Recovery HH pasca-CHoCH berhasil: lastAcceptedHH_M15 = %.2f @ %s",
+                            lastAcceptedHH_M15, TimeToString(lastTimeHH_M15));
+            }
+        }
+    }
+
+    // ✅ FIX: Resume Fallback untuk MODE 2 BULLISH (Pasca CHoCH Bullish, HH terkonfirmasi, belum BoS)
+    if (chochBullish_M15 && hhAfterChochConfirmedFlag_M15 && !bosBullishConfirmedFlag_M15)
+    {
+        absoluteLowestLL_M15 = -1;
+        timeAbsoluteLowestLL_M15 = 0;
+        
+        MqlRates rates_resume_M15[];
+        ArraySetAsSeries(rates_resume_M15, true);
+        int copied_resume = CopyRates(_Symbol, PERIOD_M15, 0, 500, rates_resume_M15);
+        if (copied_resume > 0)
+        {
+            double minLL_BF = -1;
+            datetime minLLTime_BF = 0;
+            for (int r = 0; r < copied_resume; r++)
+            {
+                if (time_choch_bullish_M15 > 0 && rates_resume_M15[r].time <= time_choch_bullish_M15) break;
+                if (lastTimeHH_M15 > 0 && rates_resume_M15[r].time > lastTimeHH_M15) continue;
+                if (minLL_BF < 0 || rates_resume_M15[r].low < minLL_BF)
+                {
+                    minLL_BF = rates_resume_M15[r].low;
+                    minLLTime_BF = rates_resume_M15[r].time;
+                }
+            }
+            if (minLL_BF > 0)
+            {
+                lastAcceptedLL_M15 = minLL_BF;
+                lastTimeLL_M15 = minLLTime_BF;
+                absoluteLowestLL_M15 = minLL_BF;
+                timeAbsoluteLowestLL_M15 = minLLTime_BF;
+                postChoCH_LL_M15 = minLL_BF;
+                time_postChoCH_LL_M15 = minLLTime_BF;
+                PrintFormat("🔄 [RESUME MODE 2 BULLISH M15] Recovery LL pasca-CHoCH berhasil: lastAcceptedLL_M15 = %.2f @ %s",
+                            lastAcceptedLL_M15, TimeToString(lastTimeLL_M15));
+            }
+        }
+    }
+
     // ✅ FIX: Reset absoluteHighestHH_M15 jika resume dalam MODE 3 BEARISH
     // MODE 3 BEARISH Part 2: BoS Bearish + LL After BoS sudah terkonfirmasi
     // Tujuan: Tracking HH tertinggi sejak LL terakhir untuk Lower High detection
@@ -4783,11 +4901,14 @@ void OnDeinit(const int reason)
     Print("      3. LLHHBOSData_*.csv");
     Print("      4. MarketStructure_*.csv");
     Print("      5. SessionZone_*.csv");
-    Print("      6. MarketData_*_M15_*.csv");
-    Print("      7. MarketData_*_H1_*.csv");
-    Print("      8. MarketData_*_H4_*.csv");
-    Print("      9. MarketData_*_D1_*.csv");
-    Print("      10. MarketData_*_W1_*.csv");
+    Print("      6. MarketData_*_M1_*.csv");
+    Print("      7. MarketData_*_M5_*.csv");
+    Print("      8. MarketData_*_M15_*.csv");
+    Print("      9. MarketData_*_M30_*.csv");
+    Print("      10. MarketData_*_H1_*.csv");
+    Print("      11. MarketData_*_H4_*.csv");
+    Print("      12. MarketData_*_D1_*.csv");
+    Print("      13. MarketData_*_W1_*.csv");
     
     Print("════════════════════════════════════════════════════════════════");
     Print("✅ EA berhasil dihentikan. Semua data telah tersimpan.");

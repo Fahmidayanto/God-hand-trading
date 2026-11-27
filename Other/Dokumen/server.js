@@ -55,11 +55,7 @@ function updateHtmlBakedState(state) {
         if (!fs.existsSync(HTML_FILE)) return;
         lastInternalWrite = Date.now();
         let html = fs.readFileSync(HTML_FILE, 'utf8');
-        const stateJson = JSON.stringify(state, null, 4);
-        
-        // Update defaultLayoutState constant in script
-        html = html.replace(/const defaultLayoutState = [\s\S]*?};/, `const defaultLayoutState = ${stateJson};`);
-        
+
         // Update node card data-dx, data-dy, data-w, data-h attributes
         if (state.nodes) {
             for (let id in state.nodes) {

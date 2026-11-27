@@ -1,10 +1,10 @@
 {
-  "version": 20,
+  "version": 21,
   "pan": {
-    "x": 467.1949046273237,
-    "y": -21.899252980776964
+    "x": 423.835751508475,
+    "y": -432.4970023606129
   },
-  "zoom": 0.30212085113270026,
+  "zoom": 0.5184414454094336,
   "nodes": {
     "node-mt5": {
       "dx": -28.554627983629516,
@@ -23,50 +23,50 @@
       "dy": 69.16703348032217
     },
     "node-watcher-to-orch-choch": {
-      "dx": -349.0383260653335,
-      "dy": 282.3877914397924
+      "dx": -509.17884806320546,
+      "dy": 248.74482463351677
     },
     "node-watcher-to-orch-hh": {
-      "dx": 101.72976337582585,
-      "dy": 117.51541631345398
+      "dx": -132.42528559585256,
+      "dy": -41.27938701216701
     },
     "node-watcher-to-orch-bos": {
-      "dx": 552.4978528169851,
-      "dy": -56.12676600045563
+      "dx": 256.4397449217595,
+      "dy": -383.1364033574548
     },
     "node-orchestrator": {
-      "dx": 484.06359450782867,
-      "dy": -262.7343493719591
+      "dx": 406.92044840690994,
+      "dy": -205.00278261789504
     },
     "node-orch-to-msa-info": {
-      "dx": 800.6329603321262,
-      "dy": -205.22588941454035,
+      "dx": 1158.3011011991916,
+      "dy": -150.44788585832313,
       "w": 285,
       "h": 160
     },
     "node-ms-agent": {
-      "dx": 492.80716576073644,
-      "dy": -85.20161637868135
+      "dx": 651.3095357896276,
+      "dy": 103.615280994241
     },
     "node-ms-sub1": {
-      "dx": 61.67696200035151,
-      "dy": -57.36406323363681
+      "dx": 195.3997353875876,
+      "dy": 34.46964861060968
     },
     "node-ms-sub2": {
-      "dx": 368.05710883113375,
-      "dy": -62.55694707822636
+      "dx": 413.16840587743025,
+      "dy": 88.88812157719767
     },
     "node-ms-sub3": {
-      "dx": 712.3413523265283,
-      "dy": -289.43368310251344
+      "dx": 874.8624541033892,
+      "dy": -50.70515110657982
     },
     "node-ms-sub4": {
-      "dx": 710.6595317078063,
-      "dy": -201.97901092897575
+      "dx": 1203.3537486641535,
+      "dy": 126.18709043787149
     },
     "node-ms-sub5": {
-      "dx": 372.6135873447089,
-      "dy": -220.47903773491646
+      "dx": 570.2403298434572,
+      "dy": 60.60970742034213
     },
     "node-msa-to-orch-info": {
       "dx": 170.91554016183414,
@@ -83,28 +83,28 @@
       "h": 148
     },
     "node-ml-agent": {
-      "dx": 1513.3212487282935,
-      "dy": -534.7631871081691
+      "dx": 2209.3241174425825,
+      "dy": -1213.0437605542702
     },
     "node-ml-sub1": {
-      "dx": 1270.6052245534927,
-      "dy": -1469.4028550017304
+      "dx": 2209.3241174425825,
+      "dy": -1213.0437605542702
     },
     "node-ml-sub2": {
-      "dx": 1270.6052245534927,
-      "dy": -1469.4028550017304
+      "dx": 2209.3241174425825,
+      "dy": -1213.0437605542702
     },
     "node-ml-sub3": {
-      "dx": 1270.6052245534927,
-      "dy": -1469.4028550017304
+      "dx": 2209.3241174425825,
+      "dy": -1213.0437605542702
     },
     "node-ml-sub4": {
-      "dx": 1270.6052245534927,
-      "dy": -1469.4028550017304
+      "dx": 2209.3241174425825,
+      "dy": -1213.0437605542702
     },
     "node-ml-sub5": {
-      "dx": 1281.0159480200798,
-      "dy": -1469.4028550017304
+      "dx": 2209.3241174425825,
+      "dy": -1213.0437605542702
     },
     "node-msa-to-sent-info": {
       "dx": 678.5557529103547,
@@ -113,92 +113,92 @@
       "h": 140
     },
     "node-sentiment-agent": {
-      "dx": 896.761964016342,
-      "dy": -203.24920238927558
+      "dx": 1098.1516829730228,
+      "dy": -720.4180006700321
     },
     "node-sent-sub1": {
-      "dx": 893.0227503005663,
-      "dy": -119.11689378432524
+      "dx": 1098.1516829730228,
+      "dy": -720.4180006700321
     },
     "node-sent-sub2": {
-      "dx": 898.6315708742297,
-      "dy": -104.16003892122296
+      "dx": 1098.1516829730228,
+      "dy": -720.4180006700321
     },
     "node-sent-sub3": {
-      "dx": 898.6315708742297,
-      "dy": -104.16003892122296
+      "dx": 1098.1516829730228,
+      "dy": -720.4180006700321
     },
     "node-sent-sub4": {
-      "dx": 898.6315708742297,
-      "dy": -104.16003892122296
+      "dx": 1098.1516829730228,
+      "dy": -720.4180006700321
     },
     "node-sent-sub5": {
-      "dx": 898.6315708742297,
-      "dy": -104.16003892122296
+      "dx": 1098.1516829730228,
+      "dy": -720.4180006700321
     },
     "node-consensus": {
-      "dx": 1900.7408467020828,
-      "dy": 509.0710104659706
+      "dx": 2710.7947451298505,
+      "dy": -295.45350981553275
     },
     "node-con-sub1": {
       "dx": 1902.6104535599702,
       "dy": 509.0710104659706
     },
     "node-con-sub2": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 1949.6101678032194,
+      "dy": -707.3921817122476
     },
     "node-con-sub3": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 1927.492655218161,
+      "dy": -455.80547605720693
     },
     "node-con-step1": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 2765.193444377252,
+      "dy": -85.33714025747686
     },
     "node-con-step2": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 2322.843192676082,
+      "dy": -54.92556045302143
     },
     "node-con-step3": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 2624.1943016475043,
+      "dy": -16.219913429169026
     },
     "node-con-step4": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 2165.25591550754,
+      "dy": 72.250136911065
     },
     "node-con-step5": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 2524.665495014741,
+      "dy": 174.54363261696056
     },
     "node-risk-agent": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 3121.8383348113207,
+      "dy": -408.8057618139576
     },
     "node-risk-sub1": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 3517.1888722692415,
+      "dy": -334.15915683938516
     },
     "node-risk-sub2": {
-      "dx": 1902.6104535599702,
-      "dy": 501.5925830344194
+      "dx": 3058.2504861292773,
+      "dy": -262.27724093794495
     },
     "node-risk-sub3": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 3464.6597798797275,
+      "dy": -143.39561079325549
     },
     "node-risk-sub4": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 2983.6038811547046,
+      "dy": -107.45465284253541
     },
     "node-risk-sub5": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 3016.7801500322926,
+      "dy": 55.662002472271126
     },
     "node-execution": {
-      "dx": 1902.6104535599702,
-      "dy": 509.0710104659706
+      "dx": 3373.4250404663617,
+      "dy": 500.7769432465737
     }
   },
   "connections": [
@@ -281,12 +281,6 @@
       "toPort": "left"
     },
     {
-      "from": "node-ms-sub2",
-      "fromPort": "right",
-      "to": "node-ms-sub3",
-      "toPort": "left"
-    },
-    {
       "from": "node-ms-sub3",
       "fromPort": "right",
       "to": "node-ms-sub4",
@@ -303,6 +297,24 @@
       "fromPort": "left",
       "to": "node-llm-msa",
       "toPort": "right"
+    },
+    {
+      "from": "node-llm-msa",
+      "fromPort": "top",
+      "to": "node-msa-to-orch-info",
+      "toPort": "left"
+    },
+    {
+      "from": "node-ms-agent",
+      "fromPort": "top",
+      "to": "node-msa-to-orch-info",
+      "toPort": "bottom"
+    },
+    {
+      "from": "node-msa-to-orch-info",
+      "fromPort": "top",
+      "to": "node-orchestrator",
+      "toPort": "bottom"
     },
     {
       "from": "node-orchestrator",
@@ -329,16 +341,178 @@
       "toPort": "left"
     },
     {
-      "from": "node-ms-agent",
-      "fromPort": "top",
-      "to": "node-msa-to-orch-info",
-      "toPort": "bottom"
+      "from": "node-ml-agent",
+      "fromPort": "bottom",
+      "to": "node-ml-sub1",
+      "toPort": "top"
+    },
+    {
+      "from": "node-ml-sub1",
+      "fromPort": "bottom",
+      "to": "node-ml-sub2",
+      "toPort": "top"
+    },
+    {
+      "from": "node-ml-sub2",
+      "fromPort": "bottom",
+      "to": "node-ml-sub3",
+      "toPort": "top"
+    },
+    {
+      "from": "node-ml-sub3",
+      "fromPort": "bottom",
+      "to": "node-ml-sub4",
+      "toPort": "top"
+    },
+    {
+      "from": "node-ml-sub4",
+      "fromPort": "bottom",
+      "to": "node-ml-sub5",
+      "toPort": "top"
+    },
+    {
+      "from": "node-sentiment-agent",
+      "fromPort": "bottom",
+      "to": "node-sent-sub1",
+      "toPort": "top"
+    },
+    {
+      "from": "node-sent-sub1",
+      "fromPort": "bottom",
+      "to": "node-sent-sub2",
+      "toPort": "top"
+    },
+    {
+      "from": "node-sent-sub2",
+      "fromPort": "bottom",
+      "to": "node-sent-sub3",
+      "toPort": "top"
+    },
+    {
+      "from": "node-sent-sub3",
+      "fromPort": "bottom",
+      "to": "node-sent-sub4",
+      "toPort": "top"
+    },
+    {
+      "from": "node-sent-sub4",
+      "fromPort": "bottom",
+      "to": "node-sent-sub5",
+      "toPort": "top"
     },
     {
       "from": "node-msa-to-orch-info",
-      "fromPort": "top",
-      "to": "node-orchestrator",
-      "toPort": "bottom"
+      "fromPort": "right",
+      "to": "node-con-sub1",
+      "toPort": "left"
+    },
+    {
+      "from": "node-ml-sub5",
+      "fromPort": "right",
+      "to": "node-con-sub2",
+      "toPort": "left"
+    },
+    {
+      "from": "node-sent-sub5",
+      "fromPort": "right",
+      "to": "node-con-sub3",
+      "toPort": "left"
+    },
+    {
+      "from": "node-con-step1",
+      "fromPort": "bottom",
+      "to": "node-con-step2",
+      "toPort": "top"
+    },
+    {
+      "from": "node-con-step2",
+      "fromPort": "bottom",
+      "to": "node-con-step3",
+      "toPort": "top"
+    },
+    {
+      "from": "node-con-step3",
+      "fromPort": "bottom",
+      "to": "node-con-step4",
+      "toPort": "top"
+    },
+    {
+      "from": "node-con-step4",
+      "fromPort": "bottom",
+      "to": "node-con-step5",
+      "toPort": "top"
+    },
+    {
+      "from": "node-con-step5",
+      "fromPort": "right",
+      "to": "node-risk-agent",
+      "toPort": "left"
+    },
+    {
+      "from": "node-risk-agent",
+      "fromPort": "bottom",
+      "to": "node-risk-sub1",
+      "toPort": "top"
+    },
+    {
+      "from": "node-risk-sub1",
+      "fromPort": "bottom",
+      "to": "node-risk-sub2",
+      "toPort": "top"
+    },
+    {
+      "from": "node-risk-sub2",
+      "fromPort": "bottom",
+      "to": "node-risk-sub3",
+      "toPort": "top"
+    },
+    {
+      "from": "node-risk-sub3",
+      "fromPort": "bottom",
+      "to": "node-risk-sub4",
+      "toPort": "top"
+    },
+    {
+      "from": "node-risk-sub4",
+      "fromPort": "bottom",
+      "to": "node-risk-sub5",
+      "toPort": "top"
+    },
+    {
+      "from": "node-risk-sub5",
+      "fromPort": "right",
+      "to": "node-execution",
+      "toPort": "left"
+    },
+    {
+      "from": "node-con-sub2",
+      "fromPort": "right",
+      "to": "node-consensus",
+      "toPort": "left"
+    },
+    {
+      "from": "node-con-sub3",
+      "fromPort": "right",
+      "to": "node-consensus",
+      "toPort": "left"
+    },
+    {
+      "from": "node-con-sub1",
+      "fromPort": "right",
+      "to": "node-consensus",
+      "toPort": "left"
+    },
+    {
+      "from": "node-consensus",
+      "fromPort": "right",
+      "to": "node-con-step1",
+      "toPort": "top"
+    },
+    {
+      "from": "node-ms-sub2",
+      "fromPort": "right",
+      "to": "node-ms-sub3",
+      "toPort": "left"
     }
   ]
 }

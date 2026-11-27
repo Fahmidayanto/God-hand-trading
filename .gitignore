@@ -3,8 +3,8 @@
 *.log
 *.tpl
 
-# Backtest results (large CSV files)
-Backtest_result/*.csv
+# Backtest results (large CSV files, state logs, json)
+Backtest_result/
 catboost_info/
 Other/Backtest_rongsokan/
 build/
@@ -20,7 +20,7 @@ env/
 venv/
 .venv
 *.egg-info/
-ValueCell_MT5/backend/data/sentiment_cache/
+god-hand-trading/backend/data/sentiment_cache/
 
 # Machine Learning Model Binaries
 *.pkl

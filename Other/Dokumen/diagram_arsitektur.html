@@ -1704,7 +1704,7 @@
                     <!-- Column 2: 3 Data Transfer Cards (Watcher -> Orchestrator: CHoCH, HH/LL, BoS) -->
                     <div style="display: flex; flex-direction: column; gap: 1.2rem; width: 400px; margin-top: 40px;">
                         <!-- Card 1: CHoCH Event Trigger -->
-                        <div class="agent-card transfer-card" id="node-watcher-to-orch-choch" onclick="selectNode('watcher-to-orch-choch')" data-dx="-349.0383260653335" data-dy="282.3877914397924" style="transform: translate(-349.0383260653335px, 282.3877914397924px);">
+                        <div class="agent-card transfer-card" id="node-watcher-to-orch-choch" onclick="selectNode('watcher-to-orch-choch')" data-dx="-509.17884806320546" data-dy="248.74482463351677" style="transform: translate(-509.17884806320546px, 248.74482463351677px);">
                             <div class="card-header" style="margin-bottom: 0.4rem; gap: 0.5rem;">
                                 <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: #ffaa00; background: rgba(255, 170, 0, 0.05);">🔄</div>
                                 <div class="card-title" style="font-size: 0.82rem; color: #ffaa00;">1. Data Transfer: CHoCH (Pembalikan)</div>
@@ -1714,13 +1714,13 @@
                                 <div style="margin-top: 0.35rem; padding: 0.45rem; background: rgba(0,0,0,0.5); border-radius: 6px; font-family: monospace; font-size: 0.65rem; color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.25); line-height: 1.4;">
                                     • event: "CHOCH_DETECTED" | dir: "Bullish/Bearish"<br>
                                     • broken_level: 2640.00 USD | symbol: "XAUUSD"<br>
-                                    • action: "INITIATE_NEW_CYCLE"
+                                    • action: "AGGRESSIVE_ENTRY_OR_NEW_CYCLE"
                                 </div>
                             </div>
                         </div>
 
                         <!-- Card 2: HH / LL Swing Setup -->
-                        <div class="agent-card transfer-card" id="node-watcher-to-orch-hh" onclick="selectNode('watcher-to-orch-hh')" data-dx="101.72976337582585" data-dy="117.51541631345398" style="transform: translate(101.72976337582585px, 117.51541631345398px);">
+                        <div class="agent-card transfer-card" id="node-watcher-to-orch-hh" onclick="selectNode('watcher-to-orch-hh')" data-dx="-132.42528559585256" data-dy="-41.27938701216701" style="transform: translate(-132.42528559585256px, -41.27938701216701px);">
                             <div class="card-header" style="margin-bottom: 0.4rem; gap: 0.5rem;">
                                 <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: #ffaa00; background: rgba(255, 170, 0, 0.05);">📐</div>
                                 <div class="card-title" style="font-size: 0.82rem; color: #ffaa00;">2. Data Transfer: HH / LL (Setup)</div>
@@ -1736,7 +1736,7 @@
                         </div>
 
                         <!-- Card 3: BoS Execution Trigger -->
-                        <div class="agent-card transfer-card" id="node-watcher-to-orch-bos" onclick="selectNode('watcher-to-orch-bos')" data-dx="552.4978528169851" data-dy="-56.12676600045563" style="transform: translate(552.4978528169851px, -56.12676600045563px);">
+                        <div class="agent-card transfer-card" id="node-watcher-to-orch-bos" onclick="selectNode('watcher-to-orch-bos')" data-dx="256.4397449217595" data-dy="-383.1364033574548" style="transform: translate(256.4397449217595px, -383.1364033574548px);">
                             <div class="card-header" style="margin-bottom: 0.4rem; gap: 0.5rem;">
                                 <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: #ffaa00; background: rgba(255, 170, 0, 0.05);">⚡</div>
                                 <div class="card-title" style="font-size: 0.82rem; color: #ffaa00;">3. Data Transfer: BoS (Pemicu Entry)</div>
@@ -1754,7 +1754,7 @@
                 </div>
 
                 <!-- Node 5: Orchestrator Agent -->
-                <div class="node-card" id="node-orchestrator" onclick="selectNode('orchestrator')" data-dx="484.06359450782867" data-dy="-262.7343493719591" style="transform: translate(484.06359450782867px, -262.7343493719591px);">
+                <div class="node-card" id="node-orchestrator" onclick="selectNode('orchestrator')" data-dx="406.92044840690994" data-dy="-205.00278261789504" style="transform: translate(406.92044840690994px, -205.00278261789504px);">
                     <div class="card-header">
                         <div class="card-icon">🧠</div>
                         <div>
@@ -1774,7 +1774,7 @@
                     <!-- Market Structure Agent Column -->
                     <div style="display: flex; flex-direction: column; gap: 1rem; width: 250px;">
                         <!-- Data Transfer: ORCH -> MSA Info Box -->
-                        <div class="agent-card transfer-card" id="node-orch-to-msa-info" onclick="selectNode('orch-to-msa-info')" data-dx="800.6329603321262" data-dy="-205.22588941454035" data-w="285" data-h="160" style="transform: translate(800.6329603321262px, -205.22588941454035px); width: 285px; height: 160px;">
+                        <div class="agent-card transfer-card" id="node-orch-to-msa-info" onclick="selectNode('orch-to-msa-info')" data-dx="1158.3011011991916" data-dy="-150.44788585832313" data-w="285" data-h="160" style="transform: translate(1158.3011011991916px, -150.44788585832313px); width: 285px; height: 160px;">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: #ffaa00; background: rgba(255, 170, 0, 0.05);">
@@ -1785,7 +1785,7 @@
                                 style="font-size: 0.7rem; line-height: 1.35; color: var(--text-secondary);">
                                 Delegasi 3 Event Struktur Pasar:
                                 <div style="margin-top: 0.35rem; padding: 0.45rem; background: rgba(0,0,0,0.5); border-radius: 6px; font-family: monospace; font-size: 0.65rem; color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.25); line-height: 1.4;">
-                                    • 1. CHoCH ➔ Inisiasi Pembalikan<br>
+                                    • 1. CHoCH ➔ Aggressive Entry (conf &ge; 0.60)<br>
                                     • 2. HH / LL ➔ PENDING_SETUP Warmup<br>
                                     • 3. BoS ➔ Pemicu Eksekusi BUY/SELL
                                 </div>
@@ -1793,7 +1793,7 @@
                         </div>
 
                         <!-- Market Structure Agent Main Card -->
-                        <div class="agent-card" id="node-ms-agent" onclick="selectNode('ms-agent')" data-dx="492.80716576073644" data-dy="-85.20161637868135" style="transform: translate(492.80716576073644px, -85.20161637868135px);">
+                        <div class="agent-card" id="node-ms-agent" onclick="selectNode('ms-agent')" data-dx="651.3095357896276" data-dy="103.615280994241" style="transform: translate(651.3095357896276px, 103.615280994241px);">
                             <div class="card-header">
                                 <div class="card-icon">🌐</div>
                                 <div>
@@ -1807,7 +1807,7 @@
                         </div>
 
                         <!-- MSA Step 1: Validasi CHoCH & Urutan -->
-                        <div class="agent-card" id="node-ms-sub1" onclick="selectNode('ms-sub1')" data-dx="61.67696200035151" data-dy="-57.36406323363681" style="transform: translate(61.67696200035151px, -57.36406323363681px);">
+                        <div class="agent-card" id="node-ms-sub1" onclick="selectNode('ms-sub1')" data-dx="195.3997353875876" data-dy="34.46964861060968" style="transform: translate(195.3997353875876px, 34.46964861060968px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🔍</div>
@@ -1819,7 +1819,7 @@
                         </div>
 
                         <!-- MSA Step 2: Simpan Level Referensi -->
-                        <div class="agent-card" id="node-ms-sub2" onclick="selectNode('ms-sub2')" data-dx="368.05710883113375" data-dy="-62.55694707822636" style="transform: translate(368.05710883113375px, -62.55694707822636px);">
+                        <div class="agent-card" id="node-ms-sub2" onclick="selectNode('ms-sub2')" data-dx="413.16840587743025" data-dy="88.88812157719767" style="transform: translate(413.16840587743025px, 88.88812157719767px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🎯</div>
@@ -1831,7 +1831,7 @@
                         </div>
 
                         <!-- MSA Step 3: Kemiripan Pola LanceDB -->
-                        <div class="agent-card" id="node-ms-sub3" onclick="selectNode('ms-sub3')" data-dx="712.3413523265283" data-dy="-289.43368310251344" style="transform: translate(712.3413523265283px, -289.43368310251344px);">
+                        <div class="agent-card" id="node-ms-sub3" onclick="selectNode('ms-sub3')" data-dx="874.8624541033892" data-dy="-50.70515110657982" style="transform: translate(874.8624541033892px, -50.70515110657982px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🔮</div>
@@ -1843,7 +1843,7 @@
                         </div>
 
                         <!-- MSA Step 4: Initial Confidence & Boost -->
-                        <div class="agent-card" id="node-ms-sub4" onclick="selectNode('ms-sub4')" data-dx="710.6595317078063" data-dy="-201.97901092897575" style="transform: translate(710.6595317078063px, -201.97901092897575px);">
+                        <div class="agent-card" id="node-ms-sub4" onclick="selectNode('ms-sub4')" data-dx="1203.3537486641535" data-dy="126.18709043787149" style="transform: translate(1203.3537486641535px, 126.18709043787149px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">⚖️</div>
@@ -1855,7 +1855,7 @@
                         </div>
 
                         <!-- MSA Step 5: State PENDING_SETUP & Warmup -->
-                        <div class="agent-card" id="node-ms-sub5" onclick="selectNode('ms-sub5')" data-dx="372.6135873447089" data-dy="-220.47903773491646" style="transform: translate(372.6135873447089px, -220.47903773491646px);">
+                        <div class="agent-card" id="node-ms-sub5" onclick="selectNode('ms-sub5')" data-dx="570.2403298434572" data-dy="60.60970742034213" style="transform: translate(570.2403298434572px, 60.60970742034213px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: #ffaa00;">🚀</div>
@@ -1931,22 +1931,22 @@
                     <!-- ML Prediction Agent Column -->
                     <div style="display: flex; flex-direction: column; gap: 1rem; width: 250px;">
                         <!-- ML Prediction Agent Main Card -->
-                        <div class="agent-card" id="node-ml-agent" onclick="selectNode('ml-agent')" data-dx="1513.3212487282935" data-dy="-534.7631871081691" style="transform: translate(1513.3212487282935px, -534.7631871081691px);">
+                        <div class="agent-card" id="node-ml-agent" onclick="selectNode('ml-agent')" data-dx="2209.3241174425825" data-dy="-1213.0437605542702" style="transform: translate(2209.3241174425825px, -1213.0437605542702px);">
                             <div class="card-header">
                                 <div class="card-icon">🔮</div>
                                 <div>
                                     <div class="card-title" style="font-size: 0.9rem;">ML Prediction</div>
-                                    <p style="font-size: 0.65rem; color: var(--text-secondary)">XGBoost Validator (40%)
+                                    <p style="font-size: 0.65rem; color: var(--text-secondary)">v8 Ridge + RF Validator (40%)
                                     </p>
                                 </div>
                             </div>
                             <div class="card-content" style="font-size: 0.75rem;">
-                                Memprediksi probabilitas keberhasilan sinyal berbasis model filter XGBoost.
+                                Memprediksi MFE (Ridge) &amp; MAE (RandomForest) berbasis Price-Ratio + gate Net R:R.
                             </div>
                         </div>
 
                         <!-- ML Sub 1: Inisialisasi & Harga Entri -->
-                        <div class="agent-card" id="node-ml-sub1" onclick="selectNode('ml-sub1')" data-dx="1270.6052245534927" data-dy="-1469.4028550017304" style="transform: translate(1270.6052245534927px, -1469.4028550017304px);">
+                        <div class="agent-card" id="node-ml-sub1" onclick="selectNode('ml-sub1')" data-dx="2209.3241174425825" data-dy="-1213.0437605542702" style="transform: translate(2209.3241174425825px, -1213.0437605542702px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🎯</div>
@@ -1954,12 +1954,12 @@
                                     Inisialisasi & Harga</div>
                             </div>
                             <div class="card-content" style="font-size: 0.7rem; line-height: 1.35;">
-                                Harga entri (entry_price) diambil dari harga close candle M15 terakhir.
+                                Harga entri (entry_price) diambil dari harga close candle M15 terakhir + cek News Blackout &amp; Weekend Penalty.
                             </div>
                         </div>
 
                         <!-- ML Sub 2: Rekayasa Fitur -->
-                        <div class="agent-card" id="node-ml-sub2" onclick="selectNode('ml-sub2')" data-dx="1270.6052245534927" data-dy="-1469.4028550017304" style="transform: translate(1270.6052245534927px, -1469.4028550017304px);">
+                        <div class="agent-card" id="node-ml-sub2" onclick="selectNode('ml-sub2')" data-dx="2209.3241174425825" data-dy="-1213.0437605542702" style="transform: translate(2209.3241174425825px, -1213.0437605542702px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">📊</div>
@@ -1967,13 +1967,13 @@
                                     Rekayasa Fitur</div>
                             </div>
                             <div class="card-content" style="font-size: 0.7rem; line-height: 1.35;">
-                                Menyusun 19+ fitur input model (ATR14, spread ratio, candle body ratio, H1/H4 trend,
-                                momentum 3/5/10 bar).
+                                Menyusun 30 fitur MFE &amp; 30 fitur MAE (ATR14%, spread ratio, body ratio, H1/H4 trend,
+                                jarak HH/LL, momentum, sesi &amp; news blackout).
                             </div>
                         </div>
 
                         <!-- ML Sub 3: Prediksi Dual Regression -->
-                        <div class="agent-card" id="node-ml-sub3" onclick="selectNode('ml-sub3')" data-dx="1270.6052245534927" data-dy="-1469.4028550017304" style="transform: translate(1270.6052245534927px, -1469.4028550017304px);">
+                        <div class="agent-card" id="node-ml-sub3" onclick="selectNode('ml-sub3')" data-dx="2209.3241174425825" data-dy="-1213.0437605542702" style="transform: translate(2209.3241174425825px, -1213.0437605542702px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">📈</div>
@@ -1981,26 +1981,25 @@
                                     Prediksi MFE & MAE</div>
                             </div>
                             <div class="card-content" style="font-size: 0.7rem; line-height: 1.35;">
-                                Prediksi MFE & MAE secara paralel menggunakan model regresi XGBoost ganda terpisah.
+                                Prediksi MFE (Ridge alpha=10) &amp; MAE (RandomForest d5 n200) memakai model regresi ganda v8 terpisah.
                             </div>
                         </div>
 
-                        <!-- ML Sub 4: Denormalisasi ATR -->
-                        <div class="agent-card" id="node-ml-sub4" onclick="selectNode('ml-sub4')" data-dx="1270.6052245534927" data-dy="-1469.4028550017304" style="transform: translate(1270.6052245534927px, -1469.4028550017304px);">
+                        <!-- ML Sub 4: Denormalisasi Price-Ratio -->
+                        <div class="agent-card" id="node-ml-sub4" onclick="selectNode('ml-sub4')" data-dx="2209.3241174425825" data-dy="-1213.0437605542702" style="transform: translate(2209.3241174425825px, -1213.0437605542702px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🔄</div>
                                 <div class="card-title" style="font-size: 0.8rem; color: var(--color-lancedb);">4.
-                                    Denormalisasi ATR</div>
+                                    Denormalisasi Price-Ratio</div>
                             </div>
                             <div class="card-content" style="font-size: 0.7rem; line-height: 1.35;">
-                                Prediksi MFE & MAE dikalikan kembali dengan nilai ATR14 pasar saat ini untuk mendapatkan
-                                point harga nyata.
+                                Prediksi MFE &amp; MAE dikalikan dengan Price Ratio (entry_price / 4500.0) agar konsisten di semua rezim harga emas.
                             </div>
                         </div>
 
                         <!-- ML Sub 5: Kalkulasi R:R & Keputusan Sinyal -->
-                        <div class="agent-card" id="node-ml-sub5" onclick="selectNode('ml-sub5')" data-dx="1281.0159480200798" data-dy="-1469.4028550017304" style="transform: translate(1281.0159480200798px, -1469.4028550017304px);">
+                        <div class="agent-card" id="node-ml-sub5" onclick="selectNode('ml-sub5')" data-dx="2209.3241174425825" data-dy="-1213.0437605542702" style="transform: translate(2209.3241174425825px, -1213.0437605542702px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">⚖️</div>
@@ -2008,8 +2007,7 @@
                                     R:R & Sinyal</div>
                             </div>
                             <div class="card-content" style="font-size: 0.7rem; line-height: 1.35;">
-                                Hitung expected R:R = MFE/MAE. Jika expected R:R >= 1.26 disetujui, jika di bawah
-                                di-override ke HOLD.
+                                Hitung Net R:R (setelah spread &amp; age decay). Veto jika spread &gt; 35 pts atau Net R:R &lt; 1.0 (override ke HOLD).
                             </div>
                         </div>
                     </div>
@@ -2028,7 +2026,7 @@
                             <div style="margin-top: 0.35rem; padding: 0.45rem; background: rgba(0,0,0,0.5); border-radius: 6px; font-family: monospace; font-size: 0.65rem; color: #ffaa00; border: 1px solid rgba(255, 170, 0, 0.25); line-height: 1.4;">
                                 • signal: "BUY" / "SELL" (Arah Sinyal)<br>
                                 • context: News Feed, Kalender, Anchor Score<br>
-                                • validasi: FinBERT Sentiment &amp; Event Filter
+                                • validasi: 9-Tier LLM (NVIDIA/Groq) + Keyword Fallback
                             </div>
                         </div>
                     </div>
@@ -2036,7 +2034,7 @@
                     <!-- Sentiment Agent Column -->
                     <div style="display: flex; flex-direction: column; gap: 1rem; width: 250px;">
                         <!-- Sentiment Agent Main Card -->
-                        <div class="agent-card" id="node-sentiment-agent" onclick="selectNode('sentiment-agent')" data-dx="896.761964016342" data-dy="-203.24920238927558" style="transform: translate(896.761964016342px, -203.24920238927558px);">
+                        <div class="agent-card" id="node-sentiment-agent" onclick="selectNode('sentiment-agent')" data-dx="1098.1516829730228" data-dy="-720.4180006700321" style="transform: translate(1098.1516829730228px, -720.4180006700321px);">
                             <div class="card-header">
                                 <div class="card-icon">📰</div>
                                 <div>
@@ -2051,7 +2049,7 @@
                         </div>
 
                         <!-- Sentiment Sub 1: Sentimen Berita -->
-                        <div class="agent-card" id="node-sent-sub1" onclick="selectNode('sent-sub1')" data-dx="893.0227503005663" data-dy="-119.11689378432524" style="transform: translate(893.0227503005663px, -119.11689378432524px);">
+                        <div class="agent-card" id="node-sent-sub1" onclick="selectNode('sent-sub1')" data-dx="1098.1516829730228" data-dy="-720.4180006700321" style="transform: translate(1098.1516829730228px, -720.4180006700321px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">📰</div>
@@ -2064,7 +2062,7 @@
                         </div>
 
                         <!-- Sentiment Sub 2: Analisis Event Kalender -->
-                        <div class="agent-card" id="node-sent-sub2" onclick="selectNode('sent-sub2')" data-dx="898.6315708742297" data-dy="-104.16003892122296" style="transform: translate(898.6315708742297px, -104.16003892122296px);">
+                        <div class="agent-card" id="node-sent-sub2" onclick="selectNode('sent-sub2')" data-dx="1098.1516829730228" data-dy="-720.4180006700321" style="transform: translate(1098.1516829730228px, -720.4180006700321px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">📅</div>
@@ -2077,7 +2075,7 @@
                         </div>
 
                         <!-- Sentiment Sub 3: Penyesuaian Confidence -->
-                        <div class="agent-card" id="node-sent-sub3" onclick="selectNode('sent-sub3')" data-dx="898.6315708742297" data-dy="-104.16003892122296" style="transform: translate(898.6315708742297px, -104.16003892122296px);">
+                        <div class="agent-card" id="node-sent-sub3" onclick="selectNode('sent-sub3')" data-dx="1098.1516829730228" data-dy="-720.4180006700321" style="transform: translate(1098.1516829730228px, -720.4180006700321px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">⚖️</div>
@@ -2091,7 +2089,7 @@
                         </div>
 
                         <!-- Sentiment Sub 4: Veto Event High Impact -->
-                        <div class="agent-card" id="node-sent-sub4" onclick="selectNode('sent-sub4')" data-dx="898.6315708742297" data-dy="-104.16003892122296" style="transform: translate(898.6315708742297px, -104.16003892122296px);">
+                        <div class="agent-card" id="node-sent-sub4" onclick="selectNode('sent-sub4')" data-dx="1098.1516829730228" data-dy="-720.4180006700321" style="transform: translate(1098.1516829730228px, -720.4180006700321px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🚫</div>
@@ -2105,7 +2103,7 @@
                         </div>
 
                         <!-- Sentiment Sub 5: Shadow Mode & Hasil -->
-                        <div class="agent-card" id="node-sent-sub5" onclick="selectNode('sent-sub5')" data-dx="898.6315708742297" data-dy="-104.16003892122296" style="transform: translate(898.6315708742297px, -104.16003892122296px);">
+                        <div class="agent-card" id="node-sent-sub5" onclick="selectNode('sent-sub5')" data-dx="1098.1516829730228" data-dy="-720.4180006700321" style="transform: translate(1098.1516829730228px, -720.4180006700321px);">
                             <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                                 <div class="card-icon"
                                     style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">👥</div>
@@ -2122,7 +2120,7 @@
                     <!-- Node 6: Consensus Engine Column -->
                 <div style="display: flex; flex-direction: column; gap: 1rem; width: 500px;">
                     <!-- Node 6: Consensus Engine Main Card -->
-                    <div class="node-card" id="node-consensus" onclick="selectNode('consensus')" data-dx="1900.7408467020828" data-dy="509.0710104659706" style="transform: translate(1900.7408467020828px, 509.0710104659706px);">
+                    <div class="node-card" id="node-consensus" onclick="selectNode('consensus')" data-dx="2710.7947451298505" data-dy="-295.45350981553275" style="transform: translate(2710.7947451298505px, -295.45350981553275px);">
                         <div class="card-header">
                             <div class="card-icon">🗳️</div>
                             <div>
@@ -2156,7 +2154,7 @@
                     </div>
 
                     <!-- Consensus Sub 2: Input ML -->
-                    <div class="agent-card" id="node-con-sub2" onclick="selectNode('con-sub2')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-sub2" onclick="selectNode('con-sub2')" data-dx="1949.6101678032194" data-dy="-707.3921817122476" style="transform: translate(1949.6101678032194px, -707.3921817122476px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon"
                                 style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: var(--color-lancedb);">
@@ -2166,13 +2164,13 @@
                         </div>
                         <div class="card-content"
                             style="font-size: 0.7rem; line-height: 1.35; color: var(--text-secondary);">
-                            • <strong>Sinyal & Confidence:</strong> Validasi XGBoost | • <strong>Expected R:R:</strong>
+                            • <strong>Sinyal &amp; Confidence:</strong> Validasi v8 Ridge + RF | • <strong>Expected R:R:</strong>
                             Penentu Soft Veto Bypass.
                         </div>
                     </div>
 
                     <!-- Consensus Sub 3: Input Sentiment -->
-                    <div class="agent-card" id="node-con-sub3" onclick="selectNode('con-sub3')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-sub3" onclick="selectNode('con-sub3')" data-dx="1927.492655218161" data-dy="-455.80547605720693" style="transform: translate(1927.492655218161px, -455.80547605720693px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon"
                                 style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: #ff4081;">
@@ -2191,7 +2189,7 @@
                 <!-- Consensus Workflow Steps Column (New!) -->
                 <div style="display: flex; flex-direction: column; gap: 1rem; width: 250px;">
                     <!-- Consensus Step 1 -->
-                    <div class="agent-card" id="node-con-step1" onclick="selectNode('con-step1')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-step1" onclick="selectNode('con-step1')" data-dx="2765.193444377252" data-dy="-85.33714025747686" style="transform: translate(2765.193444377252px, -85.33714025747686px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">📥</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-consensus);">1. Pengumpulan Hasil</div>
@@ -2202,7 +2200,7 @@
                     </div>
 
                     <!-- Consensus Step 2 -->
-                    <div class="agent-card" id="node-con-step2" onclick="selectNode('con-step2')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-step2" onclick="selectNode('con-step2')" data-dx="2322.843192676082" data-dy="-54.92556045302143" style="transform: translate(2322.843192676082px, -54.92556045302143px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">⚖️</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-consensus);">2. Skor Voting Tertimbang</div>
@@ -2213,7 +2211,7 @@
                     </div>
 
                     <!-- Consensus Step 3 -->
-                    <div class="agent-card" id="node-con-step3" onclick="selectNode('con-step3')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-step3" onclick="selectNode('con-step3')" data-dx="2624.1943016475043" data-dy="-16.219913429169026" style="transform: translate(2624.1943016475043px, -16.219913429169026px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🛡️</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-consensus);">3. Veto &amp; Bypass</div>
@@ -2224,7 +2222,7 @@
                     </div>
 
                     <!-- Consensus Step 4 -->
-                    <div class="agent-card" id="node-con-step4" onclick="selectNode('con-step4')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-step4" onclick="selectNode('con-step4')" data-dx="2165.25591550754" data-dy="72.250136911065" style="transform: translate(2165.25591550754px, 72.250136911065px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">📊</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-consensus);">4. Klasifikasi Konsensus</div>
@@ -2235,7 +2233,7 @@
                     </div>
 
                     <!-- Consensus Step 5 -->
-                    <div class="agent-card" id="node-con-step5" onclick="selectNode('con-step5')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-con-step5" onclick="selectNode('con-step5')" data-dx="2524.665495014741" data-dy="174.54363261696056" style="transform: translate(2524.665495014741px, 174.54363261696056px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px;">🎯</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-consensus);">5. Keputusan Akhir</div>
@@ -2249,7 +2247,7 @@
                 <!-- Risk Management Column -->
                 <div style="display: flex; flex-direction: column; gap: 1rem; width: 250px;">
                     <!-- Risk Management Main Card -->
-                    <div class="agent-card" id="node-risk-agent" onclick="selectNode('risk-agent')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-risk-agent" onclick="selectNode('risk-agent')" data-dx="3121.8383348113207" data-dy="-408.8057618139576" style="transform: translate(3121.8383348113207px, -408.8057618139576px);">
                         <div class="card-header">
                             <div class="card-icon">🛡️</div>
                             <div>
@@ -2263,7 +2261,7 @@
                     </div>
 
                     <!-- Risk Step 1 -->
-                    <div class="agent-card" id="node-risk-sub1" onclick="selectNode('risk-sub1')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-risk-sub1" onclick="selectNode('risk-sub1')" data-dx="3517.1888722692415" data-dy="-334.15915683938516" style="transform: translate(3517.1888722692415px, -334.15915683938516px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: var(--color-neon);">🏷️</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-neon);">1. Klasifikasi Confidence Tier</div>
@@ -2274,7 +2272,7 @@
                     </div>
 
                     <!-- Risk Step 2 -->
-                    <div class="agent-card" id="node-risk-sub2" onclick="selectNode('risk-sub2')" data-dx="1902.6104535599702" data-dy="501.5925830344194" style="transform: translate(1902.6104535599702px, 501.5925830344194px);">
+                    <div class="agent-card" id="node-risk-sub2" onclick="selectNode('risk-sub2')" data-dx="3058.2504861292773" data-dy="-262.27724093794495" style="transform: translate(3058.2504861292773px, -262.27724093794495px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: var(--color-neon);">📐</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-neon);">2. Kalkulasi Lot Size</div>
@@ -2285,7 +2283,7 @@
                     </div>
 
                     <!-- Risk Step 3 -->
-                    <div class="agent-card" id="node-risk-sub3" onclick="selectNode('risk-sub3')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-risk-sub3" onclick="selectNode('risk-sub3')" data-dx="3464.6597798797275" data-dy="-143.39561079325549" style="transform: translate(3464.6597798797275px, -143.39561079325549px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: var(--color-neon);">📏</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-neon);">3. Dynamic SL/TP</div>
@@ -2296,7 +2294,7 @@
                     </div>
 
                     <!-- Risk Step 4 -->
-                    <div class="agent-card" id="node-risk-sub4" onclick="selectNode('risk-sub4')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-risk-sub4" onclick="selectNode('risk-sub4')" data-dx="2983.6038811547046" data-dy="-107.45465284253541" style="transform: translate(2983.6038811547046px, -107.45465284253541px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: var(--color-neon);">✅</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-neon);">4. Validasi Risiko</div>
@@ -2307,7 +2305,7 @@
                     </div>
 
                     <!-- Risk Step 5 -->
-                    <div class="agent-card" id="node-risk-sub5" onclick="selectNode('risk-sub5')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                    <div class="agent-card" id="node-risk-sub5" onclick="selectNode('risk-sub5')" data-dx="3016.7801500322926" data-dy="55.662002472271126" style="transform: translate(3016.7801500322926px, 55.662002472271126px);">
                         <div class="card-header" style="margin-bottom: 0.5rem; gap: 0.5rem;">
                             <div class="card-icon" style="font-size: 1rem; width: 28px; height: 28px; border-radius: 6px; color: var(--color-neon);">📦</div>
                             <div class="card-title" style="font-size: 0.8rem; color: var(--color-neon);">5. Output Final</div>
@@ -2319,7 +2317,7 @@
                 </div>
 
                 <!-- Node 7: Execution Agent -->
-                <div class="node-card" id="node-execution" onclick="selectNode('execution')" data-dx="1902.6104535599702" data-dy="509.0710104659706" style="transform: translate(1902.6104535599702px, 509.0710104659706px);">
+                <div class="node-card" id="node-execution" onclick="selectNode('execution')" data-dx="3373.4250404663617" data-dy="500.7769432465737" style="transform: translate(3373.4250404663617px, 500.7769432465737px);">
                     <div class="card-header">
                         <div class="card-icon">🚀</div>
                         <div>
@@ -2331,8 +2329,8 @@
                             style="background: rgba(0, 176, 255, 0.15); color: var(--color-execution)">Execution</span>
                     </div>
                     <div class="card-content">
-                        Mengirimkan perintah transaksi (BUY/SELL) ke MT5 EA, memantau kinerja lot, SL/TP aktual, serta
-                        menjaga daily loss limit.
+                        <strong>Jalur Live/Paper (<code>trading_system.py</code>):</strong> kirim order ke MT5 + log SQLite.
+                        <strong>Jalur CSV Watcher:</strong> hanya simpan <code>agent_decisions</code> ke NeonDB (<code>trade_executed=False</code>).
                     </div>
                 </div>
             </div>
@@ -2358,10 +2356,10 @@
                     <p class="panel-text">Kontrak pemanggilan modul dari Orchestrator ke Market Structure Agent melalui metode Python <code>msa.analyze(...)</code> untuk mengevaluasi 3 jenis event struktur pasar (CHoCH, HH/LL, BoS).</p>
                     <ul class="meta-list">
                         <li>
-                            <span class="meta-label">1. Delegasi Event 1: CHoCH (Inisiasi Pembalikan Tren)</span>
+                            <span class="meta-label">1. Delegasi Event 1: CHoCH (Aggressive Entry &amp; Pembalikan Tren)</span>
                             <span class="meta-value">
                                 &bull; <strong>Konteks:</strong> Event terbaru di <code>structure_events[0]</code> adalah <code>CHoCH</code> (patah struktur awal).<br>
-                                &bull; <strong>Perilaku MSA:</strong> Reset siklus lama, set state ke <code>IDLE</code>, dan kembalikan sinyal <code>HOLD</code>.
+                                &bull; <strong>Perilaku MSA (<code>_on_choch_confirmed</code>):</strong> Hitung multi-TF EMA + boost LanceDB. Jika <code>confidence &ge; 0.60</code> (hard veto) langsung return <code>BUY</code>/<code>SELL</code>; jika di bawah 0.60 di-veto ke <code>HOLD</code>. Sekaligus menjadi basis CHoCH untuk setup HH/LL berikutnya.
                             </span>
                             <div class="meta-value" style="margin-top: 0.4rem; padding: 0.65rem; background: rgba(255, 170, 0, 0.04); border-left: 3px solid #ffaa00; border-radius: 4px; font-size: 0.7rem; line-height: 1.45; font-family: monospace; color: #fff;">
                                 [Parameter Aktual &amp; Nilai Riil - Kasus CHoCH]:<br>
@@ -2375,7 +2373,7 @@
                                 &nbsp;&nbsp;"price_ratio": 0.5850,<br>
                                 &nbsp;&nbsp;"veto_mode": "hard"<br>
                                 }<br>
-                                <span style="color:#80d8ff;">&rarr; Output MSA:</span> { "signal": "HOLD", "confidence": 0.0, "phase": "IDLE" }
+                                <span style="color:#80d8ff;">&rarr; Output MSA:</span> { "signal": "BUY" (jika conf &ge; 0.60) / "HOLD" (jika &lt; 0.60), "confidence": 0.700, "phase": "IDLE" }
                             </div>
                         </li>
 
@@ -2455,7 +2453,7 @@
                         </li>
                         <li>
                             <span class="meta-label">3. Respon Orchestrator</span>
-                            <span class="meta-value">Orchestrator membuka siklus evaluasi baru dan menginstruksikan Market Structure Agent untuk mulai memantau pembentukan Higher High (HH).</span>
+                            <span class="meta-value">Orchestrator memanggil MSA (<code>_on_choch_confirmed</code>) untuk evaluasi aggressive entry (langsung BUY/SELL jika <code>confidence &ge; 0.60</code>), sekaligus membuka referensi CHoCH baru untuk pembentukan HH/LL berikutnya.</span>
                         </li>
                     </ul>
                 </div>
@@ -2576,17 +2574,15 @@
                     <ul class="meta-list">
                         <li>
                             <span class="meta-label">Lokasi Database</span>
-                            <span class="meta-value">python/valuecell/data/lancedb</span>
+                            <span class="meta-value">god-hand-trading/python/valuecell/data/lancedb</span>
                         </li>
                         <li>
                             <span class="meta-label">Metode Sinkronisasi (Opsi B)</span>
-                            <span class="meta-value">Data dibaca dari NeonDB (relational), divalidasi dan dihitung
-                                EMA200/ATR-nya oleh Pandas, kemudian di-insert ke LanceDB secara real-time.</span>
+                            <span class="meta-value">CSVWatcherService melakukan bulk insert ke NeonDB, lalu fast-sync batch struktur, outcome trade, dan session patterns ke LanceDB dengan fitur pasar (ATR, body ratio, EMA distance).</span>
                         </li>
                         <li>
                             <span class="meta-label">Akses Read</span>
-                            <span class="meta-value">Hanya ditulisi (write-only) oleh Watcher. Saat ini tidak dibaca
-                                langsung oleh Orchestrator dalam pengambilan keputusan real-time.</span>
+                            <span class="meta-value">Dibaca aktif secara real-time oleh <strong>Market Structure Agent (Step 3)</strong> melalui <code>PatternMatcher.find_similar_patterns()</code> untuk menghitung boost/penalty win rate historis.</span>
                         </li>
                     </ul>
                 </div>
@@ -3003,9 +2999,9 @@
                             </div>
                         </li>
                         <li>
-                            <span class="meta-label">Laporan ke Orchestrator dan Pre-Warm-Up</span>
+                            <span class="meta-label">Status Aktif di Kode Produksi</span>
                             <span class="meta-value">
-                                Setelah bahan struktur siap, LLM MSA melaporkan hasil berdasarkan <code>setup_id</code>. Orchestrator kemudian mengaktifkan <strong>ML Agent</strong> dan <strong>Sentiment Agent</strong> untuk mengumpulkan data, lalu meneruskan hasilnya kepada <strong>LLM ML</strong> dan <strong>LLM Sent</strong>. Jika semua specialist sudah siap, bahan diteruskan ke <strong>LLM Judge</strong> untuk keputusan awal <code>READY</code>, <code>CAUTION</code>, <code>NOT_READY</code>, atau <code>INSUFFICIENT_DATA</code>.
+                                Di <code>orchestrator_service.py</code> dan <code>trading_system.py</code>, <strong><code>enable_llm_msa=True</code></strong> aktif membaca <code>evidence_snapshot</code>. Sementara <strong><code>enable_llm_council=False</code> (OFF secara default)</strong>; jika diaktifkan, <code>LLMCouncilCoordinator</code> hanya mengevaluasi saat fase <code>BOS_TRIGGERED</code> (otomatis abstain di <code>PENDING_SETUP</code>).
                             </span>
                         </li>
                         <li>
@@ -3090,10 +3086,11 @@
                             <span class="meta-value">40% dari total konsensus.</span>
                         </li>
                         <li>
-                            <span class="meta-label">Algoritma</span>
-                            <span class="meta-value">XGBoost Classifier (di-training pada data historis performa
-                                backtest). Menilai probabilitas kesuksesan struktur pasar yang terdeteksi sebelum
-                                dieksekusi.</span>
+                            <span class="meta-label">Algoritma Aktif (<code>filter_latest</code>)</span>
+                            <span class="meta-value">Dual Regression <code>regression_v8_final_price_ratio_normalized</code>:
+                                <strong>MFE = Ridge (<code>Ridge_alpha10.0_f30</code>)</strong> &amp;
+                                <strong>MAE = RandomForest (<code>RandomForest_d5_n200_leaf15_f30</code>)</strong>.
+                                Kode juga mendukung artefak v5/v9/v10/v11 dan fallback XGBoost classifier.</span>
                         </li>
                     </ul>
                 </div>
@@ -3247,143 +3244,73 @@
                 </div>
 
                 <div class="panel-content" id="panel-ml-sub3">
-                    <h2 class="panel-section-title">ML Step 3: Prediksi MFE & MAE</h2>
+                    <h2 class="panel-section-title">ML Step 3: Prediksi MFE &amp; MAE</h2>
                     <p class="panel-text">Memprediksi batas keuntungan maksimum (MFE) dan potensi kerugian floating
-                        maksimum (MAE) secara paralel menggunakan dual XGBoost Regressor.</p>
+                        maksimum (MAE) menggunakan dual regressor v8 (Ridge untuk MFE, RandomForest untuk MAE).</p>
                     <ul class="meta-list">
                         <li>
                             <span class="meta-label">1. Prediksi MFE (Maximum Favorable Excursion)</span>
                             <span class="meta-value">
-                                Memprediksi seberapa jauh harga emas (XAUUSD) dapat bergerak searah transaksi sebelum
-                                mengalami pembalikan besar. Membaca <code>mfe_features</code> dari metadata model,
-                                men-scale via <code>mfe_scaler</code>, dan memprediksi target MFE lewat
-                                <code>mfe_model</code>.
-                                <div
-                                    style="margin-top: 0.5rem; padding: 0.5rem; background: rgba(0, 229, 255, 0.03); border-left: 2px solid var(--color-watcher); border-radius: 4px; font-size: 0.72rem; line-height: 1.4; color: #fff;">
-                                    <strong style="color: var(--color-watcher)">Input Fitur Utama MFE:</strong><br>
-                                    • <code>distance_to_last_hh_pips</code>: Jarak ke swing high teratas (Resistansi
-                                    alami).<br>
-                                    • <code>h1_trend_aligned</code>: Keselarasan arah tren jam (H1).<br>
-                                    • <code>body_ratio</code>: Kekuatan/ketebalan badan candle trigger.<br><br>
-                                    <strong style="color: var(--color-watcher)">Contoh Kasus (CHoCH
-                                        Bullish):</strong><br>
-                                    Jarak HH = 42.1 pips, Trend H1 = Searah (1.0), Body Ratio = 0.78.<br>
-                                    &rarr; Scaler memproses fitur &rarr; Model MFE memprediksi **3.50 ATR** (Potensi
-                                    profit maksimal).
-                                </div>
+                                Menggunakan <code>mfe_model</code> (<code>Ridge_alpha10.0_f30</code>) + <code>mfe_scaler</code> pada 30 fitur MFE (seperti <code>distance_to_last_hh_pips</code>, <code>session_range_points</code>, <code>atr_14_pct</code>, <code>m15_ema200_distance_pct</code>, <code>h4_ema200_distance_atr</code>). Output mentah dalam skala Price-Ratio normalized points.
                             </span>
                         </li>
                         <li>
                             <span class="meta-label">2. Prediksi MAE (Maximum Adverse Excursion)</span>
                             <span class="meta-value">
-                                Memprediksi batas floating minus terdalam yang mungkin dialami sebelum harga bergerak
-                                searah profit. Membaca <code>mae_features</code> dari metadata model, men-scale via
-                                <code>mae_scaler</code>, dan memprediksi target MAE lewat <code>mae_model</code>.
-                                <div
-                                    style="margin-top: 0.5rem; padding: 0.5rem; background: rgba(255, 64, 129, 0.03); border-left: 2px solid #ff4081; border-radius: 4px; font-size: 0.72rem; line-height: 1.4; color: #fff;">
-                                    <strong style="color: #ff4081">Input Fitur Utama MAE:</strong><br>
-                                    • <code>distance_to_last_ll_pips</code>: Jarak ke swing low terbawah (Support
-                                    alami/Stop Loss).<br>
-                                    • <code>atr_14</code>: Skala volatilitas/noise pasar saat ini (M15).<br>
-                                    • <code>session_priority</code>: Jam sesi trading (Sesi NY/London memiliki
-                                    volatilitas MAE berbeda).<br><br>
-                                    <strong style="color: #ff4081">Contoh Kasus (CHoCH Bullish):</strong><br>
-                                    Jarak LL = 24.5 pips, ATR15 = 2.4 pips, Sesi NY Aktif (3.0).<br>
-                                    &rarr; Scaler memproses fitur &rarr; Model MAE memprediksi **1.80 ATR** (Resiko
-                                    floating minus maksimal).
-                                </div>
+                                Menggunakan <code>mae_model</code> (<code>RandomForest_d5_n200_leaf15_f30</code>) + <code>mae_scaler</code> pada 30 fitur MAE (seperti <code>h1_atr_14_pct</code>, <code>h4_atr_14_pct</code>, <code>atr_14</code>, <code>distance_to_last_ll_pips</code>, <code>body_ratio</code>, <code>entry_structure_CHoCH</code>).
                             </span>
                         </li>
                         <li>
-                            <span class="meta-label">Contoh Hasil Prediksi (Kasus CHoCH Bullish)</span>
-                            <div class="meta-value"
-                                style="margin-top: 0.5rem; padding: 0.65rem; background: rgba(0, 229, 255, 0.04); border-left: 3px solid var(--color-watcher); border-radius: 4px; font-size: 0.72rem; line-height: 1.5; font-family: monospace; word-break: normal; color: #fff;">
-                                <strong style="color: var(--color-watcher); font-family: sans-serif;">Output Mentah
-                                    Model XGBoost (Skala ATR):</strong><br>
-                                • predicted_mfe: <span style="color: #00e676; font-weight: bold;">3.50</span> (Potensi
-                                naik s.d 3.5x ATR15)<br>
-                                • predicted_mae: <span style="color: #ff4081; font-weight: bold;">1.80</span> (Resiko
-                                floating minus s.d 1.8x ATR15)
-                            </div>
+                            <span class="meta-label">3. Guard Sebelum Prediksi</span>
+                            <span class="meta-value">
+                                &bull; <strong>News Blackout Hard Veto:</strong> jika <code>is_news_blackout == 1.0</code> (+-30 menit news high-impact) &rarr; langsung <code>HOLD</code>.<br>
+                                &bull; <strong>Weekend Gap Penalty:</strong> Jumat &ge; 18:00 UTC atau Senin &lt; 01:00 UTC &rarr; <code>weekend_lot_penalty = 0.5</code> (pengurangan lot 50%, bukan hard veto).
+                            </span>
                         </li>
                     </ul>
                 </div>
 
                 <div class="panel-content" id="panel-ml-sub4">
-                    <h2 class="panel-section-title">ML Step 4: Denormalisasi ATR</h2>
-                    <p class="panel-text">Mengonversi nilai prediksi skala ATR kembali ke satuan harga/pips riil
-                        berdasarkan nilai ATR14 saat ini.</p>
+                    <h2 class="panel-section-title">ML Step 4: Denormalisasi Price-Ratio</h2>
+                    <p class="panel-text">Mengonversi nilai prediksi skala Price-Ratio kembali ke satuan points nyata
+                        berdasarkan harga emas saat entry terhadap <code>base_reference_price = 4500.0</code>.</p>
                     <ul class="meta-list">
                         <li>
-                            <span class="meta-label">1. Logika Denormalisasi</span>
-                            <span class="meta-value">Model regresi versi v8 melatih target dalam bentuk rasio terhadap
-                                ATR14 (misal: <code>mfe_target / atr_14</code>) agar model stabil di berbagai kondisi
-                                volatilitas. Saat prediksi selesai, nilai rasio dikalikan kembali dengan ATR14 pasar
-                                terkini.</span>
+                            <span class="meta-label">1. Logika Denormalisasi Aktual (v8+)</span>
+                            <span class="meta-value">Target dilatih sebagai <code>target_points / (entry_price / 4500.0)</code> agar model tidak gagal ekstrapolasi lintas rezim harga emas (1500 USD hingga 4500+ USD). Saat inferensi:<br>
+                                <code>price_ratio_now = max(entry_price, 1.0) / 4500.0</code><br>
+                                <code>predicted_mfe = pred_mfe_norm x price_ratio_now</code><br>
+                                <code>predicted_mae = pred_mae_norm x price_ratio_now</code>
+                            </span>
                         </li>
                         <li>
                             <span class="meta-label">2. Batas Nilai Wajar (Constraint)</span>
-                            <span class="meta-value">Memastikan nilai MFE & MAE hasil denormalisasi tidak negatif dengan
-                                rumus pembatas: <code>predicted_mfe = max(0.0, predicted_mfe)</code> dan
-                                <code>predicted_mae = max(1.0, predicted_mae)</code>.</span>
-                        </li>
-                        <li>
-                            <span class="meta-label">Contoh Denormalisasi (Kasus CHoCH Bullish)</span>
-                            <div class="meta-value"
-                                style="margin-top: 0.5rem; padding: 0.65rem; background: rgba(0, 229, 255, 0.04); border-left: 3px solid var(--color-watcher); border-radius: 4px; font-size: 0.72rem; line-height: 1.5; font-family: monospace; word-break: normal; color: #fff;">
-                                <strong style="color: var(--color-watcher); font-family: sans-serif;">Data Volatilitas &
-                                    Konversi Harga:</strong><br>
-                                • <code>atr_14</code> M15 Terkini: <span style="color: #ffaa00;">2.40 USD</span> (24
-                                pips)<br>
-                                • Prediksi MFE Mentah: <span style="color: #ffaa00;">3.50</span> &rarr; Denormalisasi:
-                                3.50 * 2.40 = <span style="color: #00e676; font-weight: bold;">8.40 USD</span> (84
-                                pips)<br>
-                                • Prediksi MAE Mentah: <span style="color: #ffaa00;">1.80</span> &rarr; Denormalisasi:
-                                1.80 * 2.40 = <span style="color: #ff4081; font-weight: bold;">4.32 USD</span> (43.2
-                                pips)
-                            </div>
+                            <span class="meta-value"><code>predicted_mfe = max(0.0, predicted_mfe)</code> dan
+                                <code>predicted_mae = max(1.0, predicted_mae)</code> (dalam satuan points).</span>
                         </li>
                     </ul>
                 </div>
 
                 <div class="panel-content" id="panel-ml-sub5">
-                    <h2 class="panel-section-title">ML Step 5: Uji R:R & Sinyal</h2>
-                    <p class="panel-text">Menguji kelayakan transaksi berdasarkan rasio Risk/Reward dinamis terhadap
-                        ambang batas (threshold).</p>
+                    <h2 class="panel-section-title">ML Step 5: Uji Net R:R, Spread &amp; Age Decay</h2>
+                    <p class="panel-text">Menguji kelayakan transaksi setelah memperhitungkan biaya spread live dan penalti umur struktur (structure age decay).</p>
                     <ul class="meta-list">
                         <li>
-                            <span class="meta-label">1. Uji Rasio Reward-to-Risk (R:R)</span>
-                            <span class="meta-value">Rasio keuntungan dibanding kerugian dinilai dengan membagi hasil
-                                denormalisasi MFE terhadap MAE:
-                                <code>expected_rr = predicted_mfe / predicted_mae</code>.</span>
+                            <span class="meta-label">1. Kalkulasi Net Expected R:R</span>
+                            <span class="meta-value">
+                                &bull; <code>net_mfe = max(0.0, predicted_mfe - spread_points)</code><br>
+                                &bull; <code>net_mae = max(1.0, predicted_mae + spread_points)</code><br>
+                                &bull; <code>age_penalty = clamp((bos_age_hours - 12.0) / 48.0 x 0.15, 0.0, 0.20)</code><br>
+                                &bull; <code>expected_rr = max(0.0, (net_mfe / net_mae) - age_penalty)</code>
+                            </span>
                         </li>
                         <li>
-                            <span class="meta-label">2. Pengambilan Keputusan Sinyal</span>
-                            <span class="meta-value">Jika <code>expected_rr &ge; threshold</code> (misal: 1.50), sinyal
-                                struktur awal (BUY/SELL) disetujui. Jika di bawah itu, sinyal dibatalkan dan diset ke
-                                <strong>HOLD</strong>.</span>
-                        </li>
-                        <li>
-                            <span class="meta-label">3. Kalkulasi Skor Confidence (Tingkat Keyakinan)</span>
-                            <span class="meta-value">Skor keyakinan berkisar antara 0.0 s.d 1.0. Jika disetujui:
-                                <code>min(1.0, expected_rr / 2.0)</code>. Jika diset ke HOLD:
-                                <code>max(0.0, min(1.0, 1.0 - expected_rr / threshold))</code>.</span>
-                        </li>
-                        <li>
-                            <span class="meta-label">Contoh Keputusan Akhir (Kasus CHoCH Bullish)</span>
-                            <div class="meta-value"
-                                style="margin-top: 0.5rem; padding: 0.65rem; background: rgba(0, 229, 255, 0.04); border-left: 3px solid var(--color-watcher); border-radius: 4px; font-size: 0.72rem; line-height: 1.5; font-family: monospace; word-break: normal; color: #fff;">
-                                <strong style="color: var(--color-watcher); font-family: sans-serif;">Hasil Pengujian
-                                    Transaksi:</strong><br>
-                                • Ambang Batas (Threshold): <span style="color: #ffaa00;">1.50</span><br>
-                                • Skor R:R Terhitung: 8.40 / 4.32 = <span
-                                    style="color: #00e676; font-weight: bold;">1.944</span> (Lolos Uji &ge; 1.50)<br>
-                                • Arah Sinyal Final: <span
-                                    style="background: rgba(0, 230, 118, 0.15); color: #00e676; padding: 0.05rem 0.3rem; border-radius: 3px; font-weight: bold;">BUY</span>
-                                (Sesuai Struktur SMC)<br>
-                                • Skor Keyakinan (Confidence): min(1.0, 1.944 / 2.0) = <span
-                                    style="color: #00e676; font-weight: bold;">0.972</span> (97.2%)
-                            </div>
+                            <span class="meta-label">2. Aturan Veto &amp; Confidence Aktual</span>
+                            <span class="meta-value">
+                                &bull; <strong>High-Spread Veto:</strong> jika <code>spread_points &gt; 35.0</code> &rarr; <code>HOLD</code> (conf 0.95).<br>
+                                &bull; <strong>R:R Gate:</strong> jika <code>expected_rr &ge; 1.0</code> (<code>rr_gate_threshold = 1.0</code>) atau gate pasif (&lt; 500 sampel latih) &rarr; setujui <code>structure_signal</code> dengan <code>confidence = min(1.0, max(0.65, expected_rr / 3.0))</code>.<br>
+                                &bull; Jika <code>expected_rr &lt; 1.0</code> &rarr; override ke <code>HOLD</code>.
+                            </span>
                         </li>
                     </ul>
                 </div>
@@ -3487,7 +3414,11 @@
                             <span class="meta-value">Faktor koreksi per jam (0-23). Contoh: jam 8 (London open) = 1.4x, jam 4 (Asia quiet) = 0.9x.</span>
                         </li>
                         <li>
-                            <span class="meta-label">Contoh SL/TP (NORMAL, London, 09:00)</span>
+                            <span class="meta-label">Override Dynamic Regression (v5/v8+) di Orchestrator</span>
+                            <span class="meta-value">Saat ML memakai model regresi (<code>regression_v8</code>), <code>OrchestratorAgent</code> meng-override jarak SL/TP dari prediksi MFE/MAE: <code>sl_dist = (predicted_mae x 2.0) / 100</code>, <code>tp_dist = predicted_mfe / 100</code>, serta menerapkan lot multiplier berdasarkan <code>expected_rr</code> (<code>&ge; 1.8: 4.0x</code>, <code>&ge; 1.5: 2.4x</code>, <code>&ge; 1.2: 1.6x</code>, lainnya <code>1.0x</code>).</span>
+                        </li>
+                        <li>
+                            <span class="meta-label">Contoh SL/TP (Fallback ATR Regime — NORMAL, London, 09:00)</span>
                             <div class="meta-value" style="margin-top: 0.5rem; padding: 0.65rem; background: rgba(0, 229, 255, 0.04); border-left: 3px solid var(--color-neon); border-radius: 4px; font-size: 0.72rem; line-height: 1.5; font-family: monospace; word-break: normal; color: #fff;">
                                 &bull; ATR M15: <span style="color: #ffaa00;">7.2</span> (NORMAL regime)<br>
                                 &bull; Vol Adjustment = Hour(1.3) * Session(1.2) = <span style="color: #ffaa00;">1.56</span><br>
@@ -3596,10 +3527,10 @@
                             </div>
                         </li>
                         <li>
-                            <span class="meta-label">Mekanisme Evaluasi FinBERT &amp; Filter Berita</span>
+                            <span class="meta-label">Mekanisme Evaluasi 9-Tier LLM &amp; Filter Berita</span>
                             <span class="meta-value">
-                                &bull; <strong>Penyesuaian Confidence:</strong> Memberikan <em>boost</em> (+0.05) jika sentimen berita selaras atau degradasi (-0.15) jika bertentangan.<br>
-                                &bull; <strong>High-Impact Event Filter:</strong> Jika terdapat event berlabel *High Impact* (NFP, FOMC, CPI) dalam rentang 30 menit sebelum/sesudah bar, transaksi otomatis di-filter ke <strong>HOLD (News Veto)</strong> demi melindungi modal dari lonjakan spread tak terduga.
+                                &bull; <strong>LLM &amp; Keyword Chain:</strong> Analisis sentimen memakai 9-tier LLM (NVIDIA Nemotron/DeepSeek/Kimi/MiniMax + Groq Qwen 3.6 27B) dengan fallback keyword + negation window.<br>
+                                &bull; <strong>High-Impact Event Filter:</strong> Jika terdapat event berlabel <em>High Impact</em> (NFP, FOMC, Powell Speech) dalam rentang 30 menit, transaksi otomatis di-filter ke <strong>HOLD (News Veto)</strong> (kecuali saat <code>shadow_mode=True</code>).
                             </span>
                         </li>
                     </ul>
@@ -3757,124 +3688,16 @@
                 </div>
 
                 <div class="panel-content" id="panel-execution">
-                    <h2 class="panel-section-title">Execution Agent</h2>
-                    <p class="panel-text">Mengirimkan sinyal transaksi final dan mengelola lot serta posisi aktif.</p>
+                    <h2 class="panel-section-title">Execution Agent &amp; Jalur Output Aktual</h2>
+                    <p class="panel-text">Di kode aktual terdapat 2 jalur terpisah setelah Orchestrator + Risk selesai:</p>
                     <ul class="meta-list">
                         <li>
-                            <span class="meta-label">Fungsi</span>
-                            <span class="meta-value">Mengirimkan sinyal ke file instruksi eksekusi, memantau ticket
-                                transaksi, memantau batas maksimum lot harian, dan melacak status drawdown akun secara
-                                berkala.</span>
-                        </li>
-                    </ul>
-                </div>
-
-                <div class="panel-content" id="panel-msa-to-ml-info">
-                    <h2 class="panel-section-title">Data Transfer: MSA &rarr; ML</h2>
-                    <p class="panel-text">Rincian parameter yang dikirimkan dari hasil analisis Market Structure Agent
-                        (MSA) ke ML Prediction Agent.</p>
-                    <ul class="meta-list">
-                        <li>
-                            <span class="meta-label">Arah Sinyal (structure_signal)</span>
-                            <span class="meta-value">Hanya berupa string arah ("BUY" atau "SELL") berdasarkan konfirmasi
-                                grafik (misal CHoCH bullish) berarti Buy.</span>
-
-                            <div
-                                style="margin-top: 0.6rem; padding: 0.5rem 0.75rem; background: rgba(0, 229, 255, 0.04); border-left: 3px solid var(--color-watcher); border-radius: 4px; font-size: 0.75rem; line-height: 1.4;">
-                                <strong style="color: var(--color-watcher)">Contoh Kasus:</strong><br>
-                                Terjadi <span style="color: #00e676; font-weight: 600;">CHoCH Bullish</span> &rarr;
-                                Sinyal dikirim: <span
-                                    style="background: rgba(0, 230, 118, 0.15); color: #00e676; padding: 0.1rem 0.4rem; border-radius: 4px; font-weight: 700; font-size: 0.7rem;">BUY</span>
-                            </div>
+                            <span class="meta-label">1. Jalur Backend CSV Watcher (<code>orchestrator_service.py</code>)</span>
+                            <span class="meta-value"><code>run_orchestrator_from_db()</code> hanya menyimpan snapshot keputusan ke NeonDB (<code>agent_decisions</code> dengan <code>trade_executed = False</code> dan <code>agent_sentiment_logs</code>). Jalur ini <strong>tidak memanggil ExecutionAgent</strong> — khusus audit &amp; visualisasi dashboard.</span>
                         </li>
                         <li>
-                            <span class="meta-label">Data Market Mentah</span>
-                            <span class="meta-value">M15 current bar, M15 history, H1/H4 trend, events history, spread,
-                                dan entry price.</span>
-
-                            <div
-                                style="margin-top: 0.6rem; padding: 0.6rem; background: rgba(255, 170, 0, 0.04); border-left: 3px solid #ffaa00; border-radius: 4px; font-size: 0.75rem; line-height: 1.45;">
-                                <strong style="color: #ffaa00">Contoh Isi Data:</strong><br>
-
-                                <div
-                                    style="display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.4rem; color: #d1d5db;">
-                                    <div>
-                                        <span style="color: #9ca3af; font-weight: 600;">• Bar Saat Ini (M15):</span><br>
-                                        <span
-                                            style="font-family: monospace; color: #fff; padding-left: 0.75rem; display: block;">Close:
-                                            1525.23 | Time: 15:45 | Vol: 1200</span>
-                                    </div>
-
-                                    <div>
-                                        <span style="color: #9ca3af; font-weight: 600;">• Struktur Terakhir
-                                            (History):</span><br>
-                                        <span
-                                            style="font-family: monospace; color: #fff; padding-left: 0.75rem; display: block;">
-                                            1. CHOCH_BULLISH @ 1525.23<br>
-                                            2. LL_BEARISH @ 1515.10<br>
-                                            3. HH_BULLISH @ 1528.40
-                                        </span>
-                                    </div>
-
-                                    <div>
-                                        <span style="color: #9ca3af; font-weight: 600;">• Tren H1 & H4
-                                            (EMA200):</span><br>
-                                        <span
-                                            style="font-family: monospace; color: #fff; padding-left: 0.75rem; display: block;">
-                                            H1: UP (EMA: 1518.24)<br>
-                                            H4: UP (EMA: 1510.50)
-                                        </span>
-                                    </div>
-
-                                    <div style="display: flex; gap: 1rem; margin-top: 0.2rem; flex-wrap: wrap;">
-                                        <span><span style="color: #9ca3af; font-weight: 600;">Session:</span> <span
-                                                style="background: rgba(41, 121, 255, 0.15); color: #2979ff; padding: 0.05rem 0.3rem; border-radius: 3px; font-weight: 600;">NewYork</span></span>
-                                        <span><span style="color: #9ca3af; font-weight: 600;">Spread:</span> <span
-                                                style="color: #fff; font-family: monospace;">0.15</span></span>
-                                        <span><span style="color: #9ca3af; font-weight: 600;">Init R:R:</span> <span
-                                                style="color: #fff; font-family: monospace;">1:1</span></span>
-                                    </div>
-                                </div>
-                            </div>
-                        </li>
-                        <li>
-                            <span class="meta-label">Pengecualian Penting</span>
-                            <span class="meta-value" style="color: #ffaa00;">Skor confidence MSA TIDAK dikirim dan TIDAK
-                                digunakan oleh ML Agent. ML Agent menghitung tingkat keyakinan sendiri secara
-                                mandiri.</span>
-                        </li>
-                    </ul>
-                </div>
-
-                <div class="panel-content" id="panel-msa-to-sent-info">
-                    <h2 class="panel-section-title">Data Transfer: MSA &rarr; Sentiment</h2>
-                    <p class="panel-text">Rincian parameter yang dikirimkan dari hasil analisis Market Structure Agent
-                        (MSA) ke Sentiment Agent.</p>
-                    <ul class="meta-list">
-                        <li>
-                            <span class="meta-label">Arah Sinyal (signal)</span>
-                            <span class="meta-value">Arah sinyal transaksi dari konfirmasi grafik (misal: "BUY" atau
-                                "SELL"). Digunakan oleh Sentiment Agent untuk mendeteksi apakah berita searah atau
-                                bertentangan dengan transaksi.</span>
-                        </li>
-                        <li>
-                            <span class="meta-label">Keyakinan Awal (confidence)</span>
-                            <span class="meta-value">Skor keyakinan awal dari analisis SMC (EMA, FVG/OB, & LanceDB).
-                                Sentiment Agent menggunakannya sebagai nilai dasar untuk menghitung penyesuaian
-                                (adjustments).</span>
-                        </li>
-                        <li>
-                            <span class="meta-label">Contoh Kasus (CHoCH Bullish)</span>
-                            <div class="meta-value"
-                                style="margin-top: 0.5rem; padding: 0.65rem; background: rgba(255, 170, 0, 0.04); border-left: 3px solid #ffaa00; border-radius: 4px; font-size: 0.72rem; line-height: 1.5; font-family: monospace; word-break: normal; color: #fff;">
-                                <strong style="color: #ffaa00; font-family: sans-serif;">Data yang Ditransfer ke
-                                    Sentiment Agent:</strong><br>
-                                • Arah Sinyal (signal): <span
-                                    style="background: rgba(0, 230, 118, 0.15); color: #00e676; padding: 0.05rem 0.3rem; border-radius: 3px; font-weight: bold; font-size: 0.68rem;">BUY</span><br>
-                                • Confidence Awal (confidence): <span
-                                    style="color: #00e676; font-weight: bold;">0.850</span> (85.0% confidence dari MSA)
-                            </div>
-                        </li>
+                            <span class="meta-label">2. Jalur Trading Engine (<code>trading_system.py</code>)</span>
+                            <span class="meta-value">Loop 5 detik via MT5 Python API memanggil <code>CircuitBreaker</code> &rarr; <code>OrchestratorAgent</code> &rarr; <code>ExecutionAgent</code> (<code>paper</code> simulasi atau <code>live</code> via <code>mt5.order_send()</code>) lalu mencatat audit ke SQLite (<code>DecisionLogger</code>).</span>
                         </li>
                     </ul>
                 </div>
@@ -4133,42 +3956,41 @@
             </div>
 
         <script>
-            // Default System Connections with Precise Port Assignments (Anti-Overlap & Clean Flow)
+            // Default System Connections with Precise Port Assignments (Synced with diagram_layout.json v21)
             const defaultConnections = [
-                // Stage 1 Ingestion & Storage Chain (Vertical Cascade)
+                // Stage 1 Ingestion & Storage Chain
                 { from: "node-mt5", fromPort: "bottom", to: "node-watcher-trigger", toPort: "top" },
-                { from: "node-watcher-trigger", fromPort: "bottom", to: "node-neondb-mapping", toPort: "top" },
+                { from: "node-watcher-trigger", fromPort: "left", to: "node-neondb-mapping", toPort: "top" },
                 { from: "node-neondb-mapping", fromPort: "bottom", to: "node-lancedb", toPort: "top" },
-                { from: "node-lancedb", fromPort: "bottom", to: "node-orchestrator", toPort: "top" },
+                { from: "node-lancedb", fromPort: "right", to: "node-ms-sub3", toPort: "left" },
 
-                // Stage 1 Ingestion Bypass / Direct Trigger via 3 Data Transfer Cards (CHoCH, HH/LL, BoS)
-                { from: "node-watcher-trigger", fromPort: "right", to: "node-watcher-to-orch-choch", toPort: "left" },
-                { from: "node-watcher-trigger", fromPort: "right", to: "node-watcher-to-orch-hh", toPort: "left" },
-                { from: "node-watcher-trigger", fromPort: "right", to: "node-watcher-to-orch-bos", toPort: "left" },
-                { from: "node-watcher-to-orch-choch", fromPort: "right", to: "node-orchestrator", toPort: "top" },
-                { from: "node-watcher-to-orch-hh", fromPort: "right", to: "node-orchestrator", toPort: "top" },
-                { from: "node-watcher-to-orch-bos", fromPort: "right", to: "node-orchestrator", toPort: "top" },
+                // Stage 1 Live Event Triggers (CHoCH, HH/LL, BoS -> Orchestrator)
+                { from: "node-watcher-trigger", fromPort: "bottom", to: "node-watcher-to-orch-choch", toPort: "top" },
+                { from: "node-watcher-trigger", fromPort: "bottom", to: "node-watcher-to-orch-hh", toPort: "top" },
+                { from: "node-watcher-trigger", fromPort: "bottom", to: "node-watcher-to-orch-bos", toPort: "top" },
+                { from: "node-watcher-to-orch-choch", fromPort: "bottom", to: "node-orchestrator", toPort: "top" },
+                { from: "node-watcher-to-orch-hh", fromPort: "bottom", to: "node-orchestrator", toPort: "top" },
+                { from: "node-watcher-to-orch-bos", fromPort: "bottom", to: "node-orchestrator", toPort: "top" },
 
-                // Stage 2 Orchestrator -> Stage 3 Sub-Agents
+                // Stage 2 Orchestrator -> Market Structure Agent
                 { from: "node-orchestrator", fromPort: "bottom", to: "node-orch-to-msa-info", toPort: "top" },
                 { from: "node-orch-to-msa-info", fromPort: "bottom", to: "node-ms-agent", toPort: "top" },
-                { from: "node-orchestrator", fromPort: "bottom", to: "node-ml-agent", toPort: "top" },
-                { from: "node-orchestrator", fromPort: "bottom", to: "node-sentiment-agent", toPort: "top" },
-                { from: "node-orchestrator", fromPort: "bottom", to: "node-risk-agent", toPort: "top" },
 
-                // Market Structure Sub-Steps (MSA Column: Top to Bottom)
-                { from: "node-ms-agent", fromPort: "bottom", to: "node-ms-sub1", toPort: "top" },
-                { from: "node-ms-sub1", fromPort: "bottom", to: "node-ms-sub2", toPort: "top" },
-                { from: "node-ms-sub2", fromPort: "bottom", to: "node-ms-sub3", toPort: "top" },
-                { from: "node-ms-sub3", fromPort: "bottom", to: "node-ms-sub4", toPort: "top" },
-                { from: "node-ms-sub4", fromPort: "bottom", to: "node-ms-sub5", toPort: "top" },
-                { from: "node-ms-sub5", fromPort: "bottom", to: "node-msa-to-orch-info", toPort: "top" },
+                // Market Structure Sub-Steps & LLM MSA Specialist
+                { from: "node-ms-agent", fromPort: "left", to: "node-ms-sub1", toPort: "top" },
+                { from: "node-ms-sub1", fromPort: "bottom", to: "node-ms-sub2", toPort: "left" },
+                { from: "node-ms-sub2", fromPort: "right", to: "node-ms-sub3", toPort: "left" },
+                { from: "node-ms-sub3", fromPort: "right", to: "node-ms-sub4", toPort: "right" },
+                { from: "node-ms-sub4", fromPort: "left", to: "node-ms-sub5", toPort: "top" },
                 { from: "node-ms-sub5", fromPort: "left", to: "node-llm-msa", toPort: "right" },
+                { from: "node-llm-msa", fromPort: "top", to: "node-msa-to-orch-info", toPort: "left" },
+                { from: "node-ms-agent", fromPort: "top", to: "node-msa-to-orch-info", toPort: "bottom" },
+                { from: "node-msa-to-orch-info", fromPort: "top", to: "node-orchestrator", toPort: "bottom" },
 
-                // MSA Data Feed to ML Prediction Agent & Sentiment Agent
-                { from: "node-ms-sub5", fromPort: "right", to: "node-msa-to-ml-info", toPort: "left" },
+                // Orchestrator -> ML Prediction & Sentiment Agents
+                { from: "node-orchestrator", fromPort: "right", to: "node-msa-to-ml-info", toPort: "left" },
+                { from: "node-orchestrator", fromPort: "right", to: "node-msa-to-sent-info", toPort: "left" },
                 { from: "node-msa-to-ml-info", fromPort: "right", to: "node-ml-agent", toPort: "left" },
-                { from: "node-ms-sub5", fromPort: "right", to: "node-msa-to-sent-info", toPort: "left" },
                 { from: "node-msa-to-sent-info", fromPort: "right", to: "node-sentiment-agent", toPort: "left" },
 
                 // ML Prediction Sub-Steps (ML Column: Top to Bottom)
@@ -4215,7 +4037,7 @@
             ];
 
             let connections = [...defaultConnections];
-            const LAYOUT_VERSION = 20; // Clean port connections without card-crossing lines
+            const LAYOUT_VERSION = 21; // Synced 53 end-to-end connections without orphan nodes
 
             // Selection & Hover Flow State
             let hoveredCardId = null;
