@@ -25,6 +25,8 @@ import {
 } from "@/components/valuecell/charts/structure-lines-primitive";
 import MT5Footer from "./components/MT5Footer";
 import ChartToolbar from "./components/ChartToolbar";
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
 
 interface Trade {
   trade_id: string;
@@ -64,6 +66,10 @@ const getActualLotSize = (t: any): number => {
 };
 
 export default function TradesPage() {
+  const { symbol, spec } = useMt5Symbol();
+  const priceDecimals = spec.priceDecimals;
+  const priceMinMove = spec.priceMinMove;
+  const structurePriceTolerance = spec.structurePriceTolerance;
   const [stats, setStats] = useState({
     total_trades: 0,
     win_rate: 0,
@@ -156,7 +162,7 @@ export default function TradesPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?year=${year}&month=${monthNum}`);
+      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
       if (response.ok) {
         const result = await response.json();
         setSelectedMonthTrades(result.data || []);
@@ -211,7 +217,7 @@ export default function TradesPage() {
   const loadMonthlyPNL = async () => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/monthly-pnl`);
+      const response = await fetch(`${apiUrl}/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`);
       if (response.ok) {
         const res = await response.json();
         setMonthlyPNL(res.data && Array.isArray(res.data) ? res.data : []);
@@ -319,13 +325,13 @@ export default function TradesPage() {
   }, [chartTimezone]);
 
   // Load market structure lines (2020-01-01 to now, from all CSV files)
-  const { data: structureLines } = useMarketStructureLines("2020-01-01");
+  const { data: structureLines } = useMarketStructureLines("2020-01-01", undefined, symbol);
 
   // Load session zones - sync with chart data mode
-  const { data: sessionZonesData } = useSessionZones(chartFromDate);
+  const { data: sessionZonesData } = useSessionZones(chartFromDate, symbol);
 
   // Load backtest trades for Entry/SL/TP overlay
-  const { data: backtestTradesData } = useBacktestTrades();
+  const { data: backtestTradesData } = useBacktestTrades(symbol);
 
   const processCandles = (candles: any[]): ChartCandle[] =>
     candles.map((candle: any) => ({
@@ -542,11 +548,27 @@ export default function TradesPage() {
   }, []);
 
   useEffect(() => {
+    candleCacheRef.current = {};
+    fullHistoryLoadedRef.current = {};
+    setChartCandles([]);
+    setTrades([]);
+    setMonthlyPNL([]);
+    const pf = { type: "price" as const, precision: priceDecimals, minMove: priceMinMove };
+    candlestickSeriesRef.current?.applyOptions({ priceFormat: pf });
+    ema200SeriesRef.current?.applyOptions({ priceFormat: pf });
+    candlestickSeriesRef.current?.setData([]);
+    ema200SeriesRef.current?.setData([]);
+    loadMonthlyPNL();
+    loadTradeHistory();
+    loadChartData();
+  }, [symbol, priceDecimals, priceMinMove]);
+
+  useEffect(() => {
     loadTradeHistory();
     if (activeBottomTab === 'monthly-summary') {
       loadMonthlyPNL();
     }
-  }, [activeBottomTab, activeTimeframe]);
+  }, [activeBottomTab, activeTimeframe, symbol]);
 
   // Dynamic stats calculation based on dropdown filter (Jan - selectedMonth)
   useEffect(() => {
@@ -680,8 +702,8 @@ export default function TradesPage() {
       const fromDate = mode === 'full' ? '2020-01-01' : chartFromDate;
 
       const chartUrl = timeframe === "M1"
-        ? `${apiUrl}/trading/chart/data?symbol=XAUUSD&timeframe=M1&count=6000`
-        : `${apiUrl}/trading/chart/backtest-data?symbol=XAUUSD&timeframe=${timeframe}&from_date=${fromDate}&mode=${mode}`;
+        ? `${apiUrl}/trading/chart/data?symbol=${encodeURIComponent(symbol)}&timeframe=M1&count=6000`
+        : `${apiUrl}/trading/chart/backtest-data?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&from_date=${fromDate}&mode=${mode}`;
       console.log('ðŸ”„ Fetching chart data:', { mode, fromDate, url: chartUrl });
 
       const response = await fetch(chartUrl);
@@ -869,7 +891,7 @@ export default function TradesPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/backtest-data-stream?symbol=XAUUSD&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
+      const chartUrl = `${apiUrl}/trading/chart/backtest-data-stream?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
 
       const response = await fetch(chartUrl);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -1016,7 +1038,7 @@ export default function TradesPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/backtest-data?symbol=XAUUSD&timeframe=${activeTimeframe}&center_date=${centerDate}`;
+      const chartUrl = `${apiUrl}/trading/chart/backtest-data?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&center_date=${centerDate}`;
 
       console.log('ðŸ”„ Fetching windowed data:', chartUrl);
       const response = await fetch(chartUrl);
@@ -1367,8 +1389,8 @@ export default function TradesPage() {
     // Clear primitive lines
     structurePrimitiveRef.current?.setLines([]);
 
-    // Helper: find when a price level was first formed in HH/LL data.
-    const PRICE_TOLERANCE_VAL = 0.05;
+    // Helper: find when a price level was first formed in HH/LL data (isolated per instrument spec).
+    const PRICE_TOLERANCE_VAL = structurePriceTolerance;
     const getPriceBucket = (p: number) => Math.round(p / PRICE_TOLERANCE_VAL);
 
     // Pre-group HH points by price bucket for O(1) lookup
@@ -1398,7 +1420,7 @@ export default function TradesPage() {
       levelPrice: number,
       direction: string, // 'BULLISH' or 'BEARISH'
     ): number | undefined => {
-      const isBullish = direction === 'BULLISH';
+      const isBullish = (direction || '').toUpperCase() === 'BULLISH';
       const bucket = getPriceBucket(levelPrice);
       
       let matchTime: number | undefined;
@@ -1529,7 +1551,7 @@ export default function TradesPage() {
 
     // Add BoS lines to queue
     filteredBosLines.forEach((bos) => {
-      const color = bos.direction === 'BULLISH' ? '#10b981' : '#ef4444';
+      const color = (bos.direction || '').toUpperCase() === 'BULLISH' ? '#10b981' : '#ef4444';
       const formationTime = bos.price
         ? findLevelFormationTime(bos.price, bos.direction)
         : undefined;
@@ -1539,7 +1561,7 @@ export default function TradesPage() {
         color,
         2,
         LineStyle.Solid,
-        `BoS ${bos.price.toFixed(2)}`,
+        `BoS ${bos.price.toFixed(priceDecimals)}`,
         'BOS_CHOCH',
         formationTime,
       );
@@ -1551,14 +1573,14 @@ export default function TradesPage() {
       const formationTime = choch.price
         ? findLevelFormationTime(choch.price, choch.direction)
         : undefined;
-      const color = choch.direction === 'BULLISH' ? '#10b981' : '#ef4444';
+      const color = (choch.direction || '').toUpperCase() === 'BULLISH' ? '#10b981' : '#ef4444';
       createHorizontalLine(
         choch.price,
         eventTime,
         color,
         2,
         LineStyle.Dashed,
-        `CHoCH ${choch.price.toFixed(2)}`,
+        `CHoCH ${choch.price.toFixed(priceDecimals)}`,
         'BOS_CHOCH',
         formationTime,
       );
@@ -1566,7 +1588,7 @@ export default function TradesPage() {
 
     // Add HH lines to queue
     const bosChochPrices = new Set<number>();
-    const PRICE_TOLERANCE = 0.05;
+    const PRICE_TOLERANCE = structurePriceTolerance;
     const allBos = filteredBosLines;
     const allChoch = filteredChochLines;
     [...allBos, ...allChoch].forEach((evt) => {
@@ -1589,7 +1611,7 @@ export default function TradesPage() {
         const color = isH1 ? '#1e40af' : '#60a5fa'; // Dark blue for H1, Light blue for M15
         const lineWidth = isH1 ? 2 : 1.5;
         const lineStyle = isH1 ? LineStyle.Dashed : LineStyle.Dotted;
-        const label = `HH [${hh.timeframe}] ${hh.price.toFixed(2)}`;
+        const label = `HH [${hh.timeframe}] ${hh.price.toFixed(priceDecimals)}`;
         createHorizontalLine(
           hh.price,
           hh.timestamp,
@@ -1610,7 +1632,7 @@ export default function TradesPage() {
         const color = isH1 ? '#c2410c' : '#fb923c'; // Dark orange for H1, Light orange for M15
         const lineWidth = isH1 ? 2 : 1.5;
         const lineStyle = isH1 ? LineStyle.Dashed : LineStyle.Dotted;
-        const label = `LL [${ll.timeframe}] ${ll.price.toFixed(2)}`;
+        const label = `LL [${ll.timeframe}] ${ll.price.toFixed(priceDecimals)}`;
         createHorizontalLine(
           ll.price,
           ll.timestamp,
@@ -1798,7 +1820,7 @@ export default function TradesPage() {
 
 
       const response = await fetch(
-        `${apiUrl}/trading/trades/history?days=30`
+        `${apiUrl}/trading/trades/history?days=30&symbol=${encodeURIComponent(symbol)}`
       );
 
 
@@ -2119,7 +2141,8 @@ export default function TradesPage() {
           <div className="glass-card mb-8">
             <div className="mb-5">
               <ChartToolbar
-                title={<span className="text-xl font-semibold inline-flex items-center gap-2"><TrendingUp size={18} aria-hidden="true" /> XAUUSD {activeTimeframe} Chart</span>}
+                instrumentSlot={<InstrumentSelector align="left" />}
+                title={<span className="text-xl font-semibold inline-flex items-center gap-2"><TrendingUp size={18} aria-hidden="true" /> {symbol} {activeTimeframe} Chart</span>}
                 activeTimeframe={activeTimeframe}
                 onTimeframeChange={changeTimeframe}
                 selectedYear={selectedYear}

@@ -49,6 +49,7 @@ export interface ChartToolbarProps {
   isJumping?: boolean;
 
   title?: ReactNode;
+  instrumentSlot?: ReactNode;
 }
 
 type AccentKey = "blue" | "purple" | "cyan" | "amber" | "emerald" | "ruby";
@@ -126,6 +127,7 @@ export default function ChartToolbar({
   onResetZoom,
   isJumping = false,
   title,
+  instrumentSlot,
 }: ChartToolbarProps) {
   const selectedMonthLabel = availableMonths.find((m) => m.value === selectedMonth)?.label ?? selectedMonth;
   const activeTimezoneLabel = timezoneOptions.find((t) => t.value === chartTimezone.display_mode) ?? timezoneOptions[0];
@@ -186,6 +188,13 @@ export default function ChartToolbar({
             −
           </button>
         </div>
+
+        {instrumentSlot && (
+          <>
+            <Divider />
+            {instrumentSlot}
+          </>
+        )}
       </div>
 
       {/* Center: chart title */}

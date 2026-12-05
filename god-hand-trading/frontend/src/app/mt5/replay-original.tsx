@@ -649,14 +649,18 @@ function StructureSchemaMap({ params }: { params: EntryFilterParams }) {
 
 // â”€â”€ API helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
   yearTo: number, monthTo: number,
-  timeframe: string
+  timeframe: string,
+  symbol: string = "XAUUSD"
 ): Promise<ReplayData> {
-  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}`;
+  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   return res.json();
@@ -1814,6 +1818,9 @@ function processTradesForPlayhead(
 }
 
 export default function ReplayTrades() {
+  const { symbol } = useMt5Symbol();
+  const priceDecimals = symbol === "EURUSD" ? 5 : 2;
+  const priceMinMove = symbol === "EURUSD" ? 0.00001 : 0.01;
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -2620,7 +2627,7 @@ export default function ReplayTrades() {
       // Auto-fetch H1 on-the-fly if not yet present in memory
       if (h1Candles.length === 0) {
         try {
-          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1");
+          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1", symbol);
           if (h1Data?.candles && h1Data.candles.length > 0) {
             h1Candles = h1Data.candles;
             setAllReplayData(prev => ({ ...prev, H1: h1Data }));
@@ -2634,7 +2641,7 @@ export default function ReplayTrades() {
       // Auto-fetch H4 on-the-fly if not yet present in memory
       if (h4Candles.length === 0) {
         try {
-          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4");
+          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4", symbol);
           if (h4Data?.candles && h4Data.candles.length > 0) {
             h4Candles = h4Data.candles;
             setAllReplayData(prev => ({ ...prev, H4: h4Data }));
@@ -2806,7 +2813,7 @@ export default function ReplayTrades() {
 
       if (h1Candles.length === 0) {
         try {
-          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1");
+          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1", symbol);
           if (h1Data?.candles && h1Data.candles.length > 0) {
             h1Candles = h1Data.candles;
             setAllReplayData(prev => ({ ...prev, H1: h1Data }));
@@ -2819,7 +2826,7 @@ export default function ReplayTrades() {
 
       if (h4Candles.length === 0) {
         try {
-          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4");
+          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4", symbol);
           if (h4Data?.candles && h4Data.candles.length > 0) {
             h4Candles = h4Data.candles;
             setAllReplayData(prev => ({ ...prev, H4: h4Data }));
@@ -3067,7 +3074,7 @@ export default function ReplayTrades() {
 
   // â”€â”€ Session Zones â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const sessionFromDate = `${yearFrom}-${String(monthFrom).padStart(2, "0")}-01`;
-  const { data: sessionZonesData } = useSessionZones(sessionFromDate, "XAUUSD");
+  const { data: sessionZonesData } = useSessionZones(sessionFromDate, symbol);
   useEffect(() => {
     const primitive = sessionZonesPrimitiveRef.current;
     if (!primitive || !sessionZonesData?.zones?.length) return;
@@ -3355,7 +3362,7 @@ export default function ReplayTrades() {
   useEffect(() => {
     const loadMonths = async () => {
       try {
-        const res = await fetch(`${BASE_URL}/trading/replay/months`);
+        const res = await fetch(`${BASE_URL}/trading/replay/months?symbol=${encodeURIComponent(symbol)}`);
         if (res.ok) {
           const data = await res.json();
           setDbMonths(data);
@@ -3390,13 +3397,13 @@ export default function ReplayTrades() {
       }
     };
     loadMonths();
-  }, []);
+  }, [symbol]);
 
   // Load Monthly Performance Summary on mount
   useEffect(() => {
     const loadMonthlyPNL = async () => {
       try {
-        const response = await fetch(`${BASE_URL}/performance/monthly-pnl`);
+        const response = await fetch(`${BASE_URL}/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`);
         if (response.ok) {
           const res = await response.json();
           setMonthlyPNL(res.data && Array.isArray(res.data) ? res.data : []);
@@ -3406,7 +3413,7 @@ export default function ReplayTrades() {
       }
     };
     loadMonthlyPNL();
-  }, []);
+  }, [symbol]);
 
   // Load saved scenarios on mount
   useEffect(() => {
@@ -3604,7 +3611,7 @@ export default function ReplayTrades() {
     try {
       const timeframes = ["M15", "H1", "H4"];
       const results = await Promise.all(
-        timeframes.map(tf => fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf))
+        timeframes.map(tf => fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf, symbol))
       );
       clearInterval(interval);
 
@@ -3644,7 +3651,7 @@ export default function ReplayTrades() {
       setIsLoading(false);
       setLoadProgress(prev => ({ ...prev, visible: false }));
     }
-  }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe]);
+  }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe, symbol]);
 
   const handleTimeframeChange = useCallback((tf: string) => {
     if (isPlaying) stopPlayback();
@@ -4296,7 +4303,7 @@ export default function ReplayTrades() {
     }
 
     downloadAnchor.setAttribute("href", csvContent);
-    downloadAnchor.setAttribute("download", `Backtest_Results_XAUUSD_${exportDateStr}-replay.csv`);
+    downloadAnchor.setAttribute("download", `Backtest_Results_${symbol}_${exportDateStr}-replay.csv`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
@@ -4446,7 +4453,8 @@ export default function ReplayTrades() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
             {/* Timeframe selector (tiru 100% dari page trades) */}
-            <div className="flex items-center gap-1 sm:gap-1.5">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <InstrumentSelector align="right" compact />
               <div className="inline-flex items-center gap-1 p-0.5 sm:p-1 bg-sky-100/40 border border-sky-200/80 rounded-xl shadow-sm">
                 {["M15", "H1", "H4"].map((tf) => (
                   <button

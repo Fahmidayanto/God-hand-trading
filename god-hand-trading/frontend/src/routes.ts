@@ -30,6 +30,7 @@ export default [
       route("/replay", "app/mt5/replay.tsx"),
       route("/replay-original", "app/mt5/replay-original.tsx"),
       route("/simulation", "app/mt5/simulation.tsx"),
+      route("/strategy-guide", "app/mt5/strategy-guide.tsx"),
     ]),
   ]),
   

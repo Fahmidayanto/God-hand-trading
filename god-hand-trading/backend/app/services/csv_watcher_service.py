@@ -5,12 +5,13 @@ CSV Watcher Service - Watches Backtest_result/ and loads updates into Neon Postg
 import os
 import sys
 import csv
+import hashlib
 import time
 import logging
 import threading
 from datetime import datetime
 from pathlib import Path
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Tuple
 
 import pandas as pd
 
@@ -71,6 +72,23 @@ class CSVWatcherService:
     """
 
     MARKET_FEATURE_CACHE_LIMIT = 256
+    MTIME_TOLERANCE_SECONDS = 2.0
+    REPLACE_ON_MTIME_TABLES = frozenset({
+        "backtest_results_xauusd",
+        "llhhbosdata_xauusd",
+        "sessionzone_xauusd",
+    })
+    ALLOWED_TABLES = frozenset({
+        "backtest_results_xauusd",
+        "llhhbosdata_xauusd",
+        "sessionzone_xauusd",
+        "marketdata_xauusd_m1",
+        "marketdata_xauusd_m5",
+        "marketdata_xauusd_m15",
+        "marketdata_xauusd_m30",
+        "marketdata_xauusd_h1",
+        "marketdata_xauusd_h4",
+    })
 
     def __init__(self, check_interval_seconds: int = 5):
         self.name = "CSVWatcherService"
@@ -189,13 +207,16 @@ class CSVWatcherService:
                 self.sync_step = f"Syncing {file_name} ({idx + 1}/{total})"
                 self.sync_percent = int((idx / total) * 100)
 
-                # Update cache metadata to current state
-                mtime = file_path.stat().st_mtime
-                size = file_path.stat().st_size
-                self._file_metadata[file_path] = (mtime, size)
-
-                # Process the file
+                # Process the file (startup scan: compare mtime/lines against csv_load_log)
                 self._process_file_incrementally(file_path, table_name)
+
+                # Cache file metadata (mtime, size, content hash) for live append vs replace detection
+                stat = file_path.stat()
+                self._file_metadata[file_path] = (
+                    stat.st_mtime,
+                    stat.st_size,
+                    self._compute_file_hash(file_path),
+                )
         finally:
             self.is_syncing = False
             self.sync_percent = 100
@@ -233,6 +254,24 @@ class CSVWatcherService:
                     recent_rows.append(parsed_row)
             self._market_feature_rows[timeframe] = recent_rows[-self.MARKET_FEATURE_CACHE_LIMIT:]
 
+    @staticmethod
+    def _compute_file_hash(file_path: Path, max_bytes: Optional[int] = None) -> str:
+        """Stream SHA-256 hash of a file (or its first max_bytes bytes)."""
+        hasher = hashlib.sha256()
+        remaining = max_bytes
+        with open(file_path, "rb") as handle:
+            while True:
+                chunk_size = 65536 if remaining is None else min(65536, remaining)
+                if chunk_size <= 0:
+                    break
+                chunk = handle.read(chunk_size)
+                if not chunk:
+                    break
+                hasher.update(chunk)
+                if remaining is not None:
+                    remaining -= len(chunk)
+        return hasher.hexdigest()
+
     def _check_for_updates(self):
         """Scans directory and checks if mtime or size of any file has changed."""
         if not self.backtest_dir.exists():
@@ -245,16 +284,40 @@ class CSVWatcherService:
             if not table_name:
                 continue
 
-            mtime = file_path.stat().st_mtime
-            size = file_path.stat().st_size
-            
-            # Get cached values
+            stat = file_path.stat()
+            mtime = stat.st_mtime
+            size = stat.st_size
+
+            # Get cached values: (mtime, size, sha256)
             cached = self._file_metadata.get(file_path)
-            
+
             if cached is None or cached[0] != mtime or cached[1] != size:
-                logger.info(f"🔔 File modified: {file_name} (mtime changed or size changed). Processing...")
-                self._file_metadata[file_path] = (mtime, size)
-                self._process_file_incrementally(file_path, table_name)
+                force_replace = False
+                if cached is not None and len(cached) == 3:
+                    prev_size, prev_hash = cached[1], cached[2]
+                    if size < prev_size:
+                        force_replace = True
+                    elif size == prev_size:
+                        curr_hash = self._compute_file_hash(file_path)
+                        if curr_hash == prev_hash:
+                            self._file_metadata[file_path] = (mtime, size, curr_hash)
+                            continue
+                        force_replace = True
+                    else:
+                        # File grew: pure append only if first prev_size bytes are identical
+                        prefix_hash = self._compute_file_hash(file_path, max_bytes=prev_size)
+                        if prefix_hash != prev_hash:
+                            force_replace = True
+
+                mode_label = "REPLACED" if force_replace else "MODIFIED"
+                logger.info(f"🔔 File {mode_label}: {file_name}. Processing...")
+                self._process_file_incrementally(file_path, table_name, force_replace=force_replace)
+                new_stat = file_path.stat()
+                self._file_metadata[file_path] = (
+                    new_stat.st_mtime,
+                    new_stat.st_size,
+                    self._compute_file_hash(file_path),
+                )
 
     def _map_filename_to_table(self, filename: str) -> Optional[str]:
         """Maps MT5 exported CSV file prefix to Neon table name (without dates)."""
@@ -279,112 +342,254 @@ class CSVWatcherService:
             return "sessionzone_xauusd"
         return None
 
-    def _get_last_processed_line(self, filename: str) -> int:
-        """Query csv_load_log to get the last line processed for this file."""
+    def _get_load_state(self, filename: str) -> Tuple[int, Optional[float], Optional[str]]:
+        """Query csv_load_log for (rows_loaded, loaded_at_utc_epoch, status)."""
         try:
             with get_db_conn() as conn:
                 with conn.cursor() as cur:
                     cur.execute(
-                        "SELECT rows_loaded FROM csv_load_log WHERE filename = %s",
-                        (filename,)
+                        """
+                        SELECT rows_loaded,
+                               EXTRACT(EPOCH FROM (loaded_at AT TIME ZONE 'UTC')),
+                               status
+                        FROM csv_load_log
+                        WHERE filename = %s
+                        """,
+                        (filename,),
                     )
                     row = cur.fetchone()
-                    return row[0] if row else 0
+                    if not row:
+                        return 0, None, None
+                    return int(row[0] or 0), (float(row[1]) if row[1] is not None else None), row[2]
         except Exception as e:
-            logger.error(f"Error fetching last processed line for {filename}: {e}")
-            return 0
+            logger.error(f"Error fetching load state for {filename}: {e}")
+            return 0, None, None
 
-    def _save_last_processed_line(self, filename: str, rows: int):
+    def _get_last_processed_line(self, filename: str) -> int:
+        """Query csv_load_log to get the last line processed for this file."""
+        rows_loaded, _, _ = self._get_load_state(filename)
+        return rows_loaded
+
+    def _save_last_processed_line(self, filename: str, rows: int, cur=None):
         """Upsert the csv_load_log to update the last line processed."""
+        sql = """
+            INSERT INTO csv_load_log (filename, file_date, rows_loaded, loaded_at, status, error_message)
+            VALUES (%s, %s, %s, (NOW() AT TIME ZONE 'UTC'), 'success', NULL)
+            ON CONFLICT (filename) DO UPDATE
+            SET rows_loaded = EXCLUDED.rows_loaded,
+                loaded_at = (NOW() AT TIME ZONE 'UTC'),
+                status = 'success',
+                error_message = NULL
+        """
+        params = (filename, datetime.now().date(), rows)
+        if cur is not None:
+            cur.execute(sql, params)
+            return
         try:
             with get_db_conn() as conn:
-                with conn.cursor() as cur:
-                    cur.execute("""
-                        INSERT INTO csv_load_log (filename, file_date, rows_loaded, loaded_at, status)
-                        VALUES (%s, %s, %s, NOW(), 'success')
-                        ON CONFLICT (filename) DO UPDATE 
-                        SET rows_loaded = EXCLUDED.rows_loaded, loaded_at = NOW(), status = 'success'
-                    """, (filename, datetime.now().date(), rows))
+                with conn.cursor() as local_cur:
+                    local_cur.execute(sql, params)
                 conn.commit()
         except Exception as e:
             logger.error(f"Error updating csv_load_log for {filename}: {e}")
 
-    def _process_file_incrementally(self, file_path: Path, table_name: str):
-        """Reads new rows from file starting from last processed line index and inserts them."""
+    def _market_anchor_matches_db(
+        self,
+        table_name: str,
+        filename: str,
+        anchor_row: Dict[str, Any],
+    ) -> bool:
+        """Verify whether the last previously loaded market candle still matches NeonDB."""
+        if table_name not in self.ALLOWED_TABLES:
+            return False
+        try:
+            with get_db_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"""
+                        SELECT open, high, low, close, volume, spread, ema200
+                        FROM {table_name}
+                        WHERE time = %s
+                        LIMIT 1
+                        """,
+                        (anchor_row["time"],),
+                    )
+                    db_row = cur.fetchone()
+                    if not db_row:
+                        return False
+                    csv_vals = (
+                        round(float(anchor_row["open"]), 2),
+                        round(float(anchor_row["high"]), 2),
+                        round(float(anchor_row["low"]), 2),
+                        round(float(anchor_row["close"]), 2),
+                        int(anchor_row["volume"]),
+                        int(anchor_row["spread"]),
+                        round(float(anchor_row["ema200"] or 0.0), 2),
+                    )
+                    db_vals = (
+                        round(float(db_row[0]), 2),
+                        round(float(db_row[1]), 2),
+                        round(float(db_row[2]), 2),
+                        round(float(db_row[3]), 2),
+                        int(db_row[4]),
+                        int(db_row[5]),
+                        round(float(db_row[6] or 0.0), 2),
+                    )
+                    return csv_vals == db_vals
+        except Exception as e:
+            logger.warning(f"Anchor check failed for {filename}: {e}")
+            return False
+
+    def _process_file_incrementally(
+        self,
+        file_path: Path,
+        table_name: str,
+        force_replace: bool = False,
+    ):
+        """Reads new rows from file (or performs atomic clean replace if file was overwritten)."""
+        if table_name not in self.ALLOWED_TABLES:
+            logger.warning(f"Skipping unsupported table '{table_name}' for {file_path.name}")
+            return
+
         filename = file_path.name
-        last_line = self._get_last_processed_line(filename)
-        
+        last_line, loaded_epoch, last_status = self._get_load_state(filename)
+        file_mtime = file_path.stat().st_mtime
+        file_newer_than_load = (
+            loaded_epoch is not None
+            and file_mtime > (loaded_epoch + self.MTIME_TOLERANCE_SECONDS)
+        )
+
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 lines = f.readlines()
-                
+
             total_lines = len(lines)
-            if total_lines < last_line:
-                logger.info(f"🔄 File {filename} was truncated or replaced (total lines {total_lines} < last loaded {last_line}). Resetting load cursor to 0.")
-                last_line = 0
-            elif total_lines == last_line:
-                # No new lines to process
-                return
-                
-            # Parse headers and data
-            # Check if this is LLHHBOSData which contains a title line first
-            is_llhhbos = table_name == "llhhbosdata_xauusd"
-            
-            header_idx = 0
-            if is_llhhbos:
-                # First line is a title description, header is on line 2 (index 1)
-                header_idx = 1
-                
-            # If file has changed but we have not loaded headers yet, handle it
+            header_idx = 1 if table_name == "llhhbosdata_xauusd" else 0
             if total_lines <= header_idx + 1:
                 return
 
             headers = [h.strip() for h in lines[header_idx].split(",")]
-            
-            # Start slice of new data lines
-            start_idx = max(last_line, header_idx + 1)
+
+            replace_file = force_replace
+            if last_line == 0 or last_status != "success":
+                replace_file = True
+            elif total_lines < last_line:
+                logger.info(
+                    f"🔄 File {filename} was truncated/replaced "
+                    f"(total lines {total_lines} < last loaded {last_line}). Clean replacing..."
+                )
+                replace_file = True
+            elif total_lines == last_line:
+                if not replace_file and not file_newer_than_load:
+                    return
+                logger.info(
+                    f"🔄 File {filename} overwritten with same line count ({total_lines}). Clean replacing..."
+                )
+                replace_file = True
+            elif file_newer_than_load and not replace_file:
+                if table_name in self.REPLACE_ON_MTIME_TABLES:
+                    logger.info(
+                        f"🔄 Backtest/structure file {filename} modified on disk. Clean replacing..."
+                    )
+                    replace_file = True
+                else:
+                    # MarketData grew while watcher was offline: verify anchor row to distinguish append vs replace
+                    anchor_raw = next(csv.reader([lines[last_line - 1]]), [])
+                    if len(anchor_raw) >= len(headers):
+                        anchor_dict = {headers[i]: anchor_raw[i] for i in range(len(headers))}
+                        anchor_parsed = self._parse_row_by_table(anchor_dict, table_name, filename)
+                        if not anchor_parsed or not self._market_anchor_matches_db(
+                            table_name, filename, anchor_parsed
+                        ):
+                            logger.info(
+                                f"🔄 MarketData file {filename} anchor mismatch. Clean replacing..."
+                            )
+                            replace_file = True
+
+            start_idx = (header_idx + 1) if replace_file else max(last_line, header_idx + 1)
             new_lines = lines[start_idx:]
-            
             if not new_lines:
                 return
-                
-            # Convert lines to dicts using csv.reader
+
             reader = csv.reader(new_lines)
-            
             parsed_rows = []
             for row in reader:
                 if not row or len(row) < len(headers):
                     continue
-                # Map row columns to headers
                 row_dict = {headers[i]: row[i] for i in range(len(headers))}
                 parsed_row = self._parse_row_by_table(row_dict, table_name, filename)
                 if parsed_row:
                     parsed_rows.append(parsed_row)
-                    
+
             if parsed_rows:
-                logger.info(f"📥 Loading {len(parsed_rows)} new rows from {filename} into {table_name}...")
-                self._bulk_insert_rows(parsed_rows, table_name)
-                # Option B: Sync NeonDB records to LanceDB
+                neon_rows = parsed_rows
+                if table_name.startswith("marketdata_xauusd_"):
+                    neon_rows = self._route_archived_marketdata_rows(table_name, parsed_rows)
+
+                if neon_rows:
+                    action = "Clean replacing" if replace_file else "Loading"
+                    logger.info(f"📥 {action} {len(neon_rows)} rows from {filename} into {table_name}...")
+                    self._bulk_insert_rows(
+                        neon_rows,
+                        table_name,
+                        replace_filename=filename if replace_file else None,
+                        log_filename=filename,
+                        log_total_lines=total_lines,
+                    )
+                else:
+                    self._save_last_processed_line(filename, total_lines)
                 self._sync_to_lancedb_from_neondb(parsed_rows, table_name)
-                
-            # Update log
-            self._save_last_processed_line(filename, total_lines)
-            
+            else:
+                self._save_last_processed_line(filename, total_lines)
+
         except Exception as e:
             logger.error(f"❌ Failed to parse/load CSV {filename}: {e}", exc_info=True)
-            # Update log as error
             try:
                 with get_db_conn() as conn:
                     with conn.cursor() as cur:
-                        cur.execute("""
+                        cur.execute(
+                            """
                             INSERT INTO csv_load_log (filename, file_date, rows_loaded, loaded_at, status, error_message)
-                            VALUES (%s, %s, %s, NOW(), 'error', %s)
-                            ON CONFLICT (filename) DO UPDATE 
-                            SET status = 'error', error_message = EXCLUDED.error_message, loaded_at = NOW()
-                        """, (filename, datetime.now().date(), last_line, str(e)))
+                            VALUES (%s, %s, %s, (NOW() AT TIME ZONE 'UTC'), 'error', %s)
+                            ON CONFLICT (filename) DO UPDATE
+                            SET status = 'error',
+                                error_message = EXCLUDED.error_message,
+                                loaded_at = (NOW() AT TIME ZONE 'UTC')
+                            """,
+                            (filename, datetime.now().date(), last_line, str(e)),
+                        )
                     conn.commit()
-            except:
+            except Exception:
                 pass
+
+    def _route_archived_marketdata_rows(
+        self,
+        table_name: str,
+        parsed_rows: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """Route closed-month rows that already have a published MinIO archive to MinIO revision; keep active/unarchived rows for NeonDB."""
+        from app.services.candle_store import get_candle_store
+
+        candle_store = get_candle_store()
+        if not candle_store.minio_configured:
+            return parsed_rows
+
+        tf = table_name.replace("marketdata_xauusd_", "").upper()
+        active_ym = candle_store._active_month()
+        by_month: Dict[Tuple[int, int], List[Dict[str, Any]]] = {}
+        for row in parsed_rows:
+            ts = row.get("time")
+            if ts is None:
+                continue
+            by_month.setdefault((ts.year, ts.month), []).append(row)
+
+        neon_rows: List[Dict[str, Any]] = []
+        for (y, m), month_rows in sorted(by_month.items()):
+            if (y, m) < active_ym and candle_store._archive_exists(tf, y, m):
+                candle_store.upsert_archived_month_rows(tf, y, m, month_rows)
+            else:
+                neon_rows.extend(month_rows)
+        return neon_rows
 
     def _parse_row_by_table(self, row: Dict[str, str], table_name: str, filename: str) -> Optional[Dict[str, Any]]:
         """Parses a raw CSV row string dictionary into structured SQL field values."""
@@ -468,7 +673,6 @@ class CSVWatcherService:
                     "volume": parse_int(row.get("Volume")),
                     "spread": parse_int(row.get("Spread")),
                     "ema200": parse_float(row.get("EMA200")),
-                    "csv_filename": filename
                 }
                 
             elif table_name == "sessionzone_xauusd":
@@ -494,18 +698,26 @@ class CSVWatcherService:
             return None
         return None
 
-    def _bulk_insert_rows(self, rows: List[Dict[str, Any]], table_name: str):
-        """Bulk inserts list of parsed rows into the target Neon Postgres SQL table."""
+    def _bulk_insert_rows(
+        self,
+        rows: List[Dict[str, Any]],
+        table_name: str,
+        replace_filename: Optional[str] = None,
+        log_filename: Optional[str] = None,
+        log_total_lines: Optional[int] = None,
+    ):
+        """Bulk inserts list of parsed rows into Neon Postgres (with optional atomic replace)."""
         if not rows:
             return
-            
+        if table_name not in self.ALLOWED_TABLES:
+            raise ValueError(f"Unsupported table: {table_name}")
+
         columns = list(rows[0].keys())
         query = f"""
             INSERT INTO {table_name} ({', '.join(columns)})
             VALUES %s
         """
-        
-        # Check table constraints for upsert matching
+
         if table_name == "llhhbosdata_xauusd":
             query += " ON CONFLICT (time, timeframe, type, price) DO NOTHING"
         elif table_name == "backtest_results_xauusd":
@@ -515,13 +727,34 @@ class CSVWatcherService:
         elif table_name == "sessionzone_xauusd":
             query += " ON CONFLICT (start_time, session) DO NOTHING"
 
-        # Prepare values tuple list
         values = [tuple(row[col] for col in columns) for row in rows]
-        
+
         try:
             with get_db_conn() as conn:
                 with conn.cursor() as cur:
+                    if replace_filename:
+                        if table_name.startswith("marketdata_xauusd_"):
+                            times = [row["time"] for row in rows if row.get("time") is not None]
+                            if times:
+                                cur.execute(
+                                    f"DELETE FROM {table_name} WHERE time >= %s AND time <= %s",
+                                    (min(times), max(times)),
+                                )
+                                logger.info(
+                                    f"🧹 Deleted {cur.rowcount} stale rows from '{table_name}' "
+                                    f"for {replace_filename} ({min(times)} .. {max(times)})"
+                                )
+                        else:
+                            cur.execute(
+                                f"DELETE FROM {table_name} WHERE csv_filename = %s",
+                                (replace_filename,),
+                            )
+                            logger.info(
+                                f"🧹 Deleted {cur.rowcount} stale rows from '{table_name}' for {replace_filename}"
+                            )
                     execute_values(cur, query, values, page_size=2000)
+                    if log_filename is not None and log_total_lines is not None:
+                        self._save_last_processed_line(log_filename, log_total_lines, cur=cur)
                 conn.commit()
             logger.info(f"✅ Loaded {len(rows)} records into table '{table_name}'")
         except Exception as e:

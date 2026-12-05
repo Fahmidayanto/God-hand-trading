@@ -273,7 +273,12 @@ async def get_chart_data(
                 "close": float(candle["close"]),
             }
             if ema200_values[i] is not None:
-                formatted_candle["ema200"] = round(ema200_values[i], 2)
+                from app.services.candle_store import symbol_decimals
+                try:
+                    dec = symbol_decimals(symbol)
+                except ValueError:
+                    dec = 2
+                formatted_candle["ema200"] = round(ema200_values[i], dec)
             formatted_candles.append(formatted_candle)
 
         settings = get_settings()
@@ -328,6 +333,61 @@ async def get_backtest_chart_data(
     from datetime import datetime, timezone, timedelta
 
     try:
+        from app.services.candle_store import get_candle_store, normalize_symbol
+        try:
+            norm_sym = normalize_symbol(symbol)
+        except ValueError:
+            norm_sym = symbol.strip().upper()
+
+        store = get_candle_store()
+        if store.minio_configured:
+            if center_date:
+                center_dt = datetime.strptime(center_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+                from_dt_naive = (center_dt - timedelta(days=90)).replace(tzinfo=None)
+                to_dt_naive = (center_dt + timedelta(days=90)).replace(tzinfo=None)
+                mode = "window"
+                from_date = from_dt_naive.strftime("%Y-%m-%d")
+                rows = store.fetch_candles(timeframe.upper(), from_dt_naive, to_dt_naive, symbol=norm_sym)
+            elif mode == "full":
+                from_date = from_date or "2020-01-01"
+                from_dt_naive = datetime.strptime(from_date, "%Y-%m-%d")
+                to_dt_naive = datetime.utcnow() + timedelta(days=30)
+                rows = store.fetch_candles(timeframe.upper(), from_dt_naive, to_dt_naive, symbol=norm_sym)
+            else:
+                if not from_date:
+                    from_date = (datetime.now(timezone.utc) - timedelta(days=180)).strftime("%Y-%m-%d")
+                from_dt_naive = datetime.strptime(from_date, "%Y-%m-%d")
+                to_dt_naive = datetime.utcnow() + timedelta(days=30)
+                rows = store.fetch_candles(timeframe.upper(), from_dt_naive, to_dt_naive, symbol=norm_sym)
+
+            formatted_candles = [
+                {
+                    "time": int(c["time"].replace(tzinfo=timezone.utc).timestamp()),
+                    "open": float(c["open"]),
+                    "high": float(c["high"]),
+                    "low": float(c["low"]),
+                    "close": float(c["close"]),
+                    "spread": int(c.get("spread") or 4),
+                    **({"ema200": float(c["ema200"])} if c.get("ema200") is not None else {}),
+                }
+                for c in rows
+            ]
+            if not formatted_candles:
+                raise HTTPException(status_code=404, detail=f"No candles for {norm_sym} from {from_date}")
+            settings = get_settings()
+            return {
+                "symbol": norm_sym,
+                "timeframe": timeframe,
+                "candles": formatted_candles,
+                "ema_periods": {"ema200": 200},
+                "mode": mode,
+                "timezone": {
+                    "broker_offset_hours": settings.MT5_BROKER_TIMEZONE_OFFSET,
+                    "display_mode": settings.CHART_TIMEZONE_DISPLAY,
+                    "candle_times_are_utc": True,
+                },
+            }
+
         project_root = Path(__file__).resolve().parent.parent.parent.parent.parent.parent
         backtest_dir = project_root / "Backtest_result"
 
@@ -516,20 +576,60 @@ async def get_candles(
 
 
 @router.get("/backtest-trades")
-async def get_backtest_trades():
+async def get_backtest_trades(
+    symbol: str = Query("XAUUSD", description="Trading instrument symbol (XAUUSD, EURUSD)"),
+):
     """
-    Get backtest trade entries with SL/TP for chart overlay.
-
-    Reads all Backtest_Results_XAUUSD_*.csv files, returns executed
-    trades with entry/SL/TP prices and times for the chart overlay.
-
-    Returns:
-        Dictionary containing:
-        - trades: List of trade objects with type, prices, times
-        - total_trades: Count
-        - last_updated: ISO timestamp
+    Get backtest trade entries with SL/TP for chart overlay (from MinIO Parquet).
     """
     try:
+        from datetime import datetime, timezone
+        from app.services.candle_store import get_candle_store, normalize_symbol
+
+        try:
+            norm_sym = normalize_symbol(symbol)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+        store = get_candle_store()
+        if store.minio_configured:
+            import pandas as pd
+
+            df = store._read_minio_parquet(
+                f"backtest_results/symbol={norm_sym}/dataset=dev_bot_v1/backtest_results.parquet"
+            )
+            trades = []
+            if not df.empty:
+                df = df.copy()
+                df["Status"] = df["Status"].astype(str).str.upper().str.strip()
+                df = df[df["Status"] == "EXECUTED"]
+                df["EntryTime_dt"] = pd.to_datetime(df["EntryTime"], errors="coerce")
+                df["ExitTime_dt"] = pd.to_datetime(df["ExitTime"], errors="coerce")
+                for row in df.sort_values("EntryTime_dt").to_dict("records"):
+                    et = row["EntryTime_dt"]
+                    xt = row["ExitTime_dt"]
+                    if pd.isna(et):
+                        continue
+                    trades.append({
+                        "type": str(row.get("Type", "")).upper().strip(),
+                        "entry_price": float(row.get("EntryPrice", 0) or 0),
+                        "sl": float(row["SL"]) if pd.notna(row.get("SL")) and float(row["SL"]) > 0 else None,
+                        "tp": float(row["TP"]) if pd.notna(row.get("TP")) and float(row["TP"]) > 0 else None,
+                        "profit": round(float(row.get("Net_Profit", 0) or 0), 2),
+                        "lot_size": float(row.get("LotSize", 0) or 0),
+                        "session": str(row.get("Session", "") or ""),
+                        "entry_time": et.strftime("%Y.%m.%d %H:%M:%S"),
+                        "entry_time_ts": int(et.replace(tzinfo=timezone.utc).timestamp()),
+                        "exit_time": xt.strftime("%Y.%m.%d %H:%M:%S") if pd.notna(xt) else None,
+                        "exit_time_ts": int(xt.replace(tzinfo=timezone.utc).timestamp()) if pd.notna(xt) else None,
+                    })
+            return JSONResponse(content={
+                "symbol": norm_sym,
+                "trades": trades,
+                "total_trades": len(trades),
+                "last_updated": datetime.utcnow().isoformat(),
+            })
+
         from app.services.backtest_trades_reader import BacktestTradesReader
 
         reader = BacktestTradesReader()
@@ -538,6 +638,8 @@ async def get_backtest_trades():
         logger.info(f"[API] Returning {data['total_trades']} backtest trades")
         return JSONResponse(content=data)
 
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Backtest trades error: {e}", exc_info=True)
         raise HTTPException(
@@ -793,15 +895,63 @@ async def place_order(
 @router.get("/trades/history")
 async def get_trades_history(
     days: int = Query(30, ge=1, le=365, description="Number of days"),
+    symbol: str = Query("XAUUSD", description="Trading instrument symbol"),
 ):
     """
-    Get trade history with statistics from Backtest_result CSV files.
+    Get trade history with statistics from Backtest_result CSV / MinIO Parquet.
     """
     import csv
     from datetime import datetime, timedelta
     from pathlib import Path
+    from app.services.candle_store import get_candle_store, normalize_symbol
 
     try:
+        try:
+            norm_sym = normalize_symbol(symbol)
+        except ValueError:
+            raise HTTPException(status_code=422, detail=f"Unsupported symbol: {symbol}")
+
+        store = get_candle_store()
+        if store.minio_configured:
+            import pandas as pd
+            df = store._read_minio_parquet(
+                f"backtest_results/symbol={norm_sym}/dataset=dev_bot_v1/backtest_results.parquet"
+            )
+            if df.empty:
+                return {"trades": [], "total_trades": 0, "win_rate": 0, "total_pnl": 0, "open_positions": 0}
+            df = df.copy()
+            df["Status"] = df["Status"].astype(str).str.upper().str.strip()
+            df = df[df["Status"] == "EXECUTED"]
+            df["EntryTime_dt"] = pd.to_datetime(df["EntryTime"], errors="coerce")
+            df["ExitTime_dt"] = pd.to_datetime(df["ExitTime"], errors="coerce")
+            all_trades = []
+            for row in df.to_dict("records"):
+                np_val = float(row.get("Net_Profit", 0) or 0)
+                all_trades.append({
+                    "ticket": str(row.get("Ticket", "")),
+                    "symbol": str(row.get("Symbol", norm_sym)),
+                    "type": str(row.get("Type", "")).strip(),
+                    "volume": float(row.get("LotSize", 0) or 0),
+                    "open_price": float(row.get("EntryPrice", 0) or 0),
+                    "close_price": float(row.get("ExitPrice", 0) or 0),
+                    "profit": round(np_val, 2),
+                    "open_time": row["EntryTime_dt"].isoformat() if pd.notna(row["EntryTime_dt"]) else "",
+                    "close_time": row["ExitTime_dt"].isoformat() if pd.notna(row["ExitTime_dt"]) else "",
+                    "comment": str(row.get("CloseReason", row.get("Reject_Reason", "")) or ""),
+                })
+            all_trades.sort(key=lambda t: t["close_time"] or t["open_time"], reverse=True)
+            total_trades = len(all_trades)
+            winning = sum(1 for t in all_trades if t["profit"] > 0)
+            total_pnl = round(sum(t["profit"] for t in all_trades), 2)
+            win_rate = round((winning / total_trades) * 100, 1) if total_trades > 0 else 0
+            return {
+                "trades": all_trades,
+                "total_trades": total_trades,
+                "win_rate": win_rate,
+                "total_pnl": total_pnl,
+                "open_positions": 0,
+            }
+
         # Resolve Backtest_result path robustly
         current_file = Path(__file__).resolve()
         project_root = None
@@ -1046,40 +1196,40 @@ async def get_session_zones(
         )
 
 
-_cached_replay_months = None
+_cached_replay_months: dict = {}
 
 
 @router.get("/replay/months")
-async def get_replay_months():
+async def get_replay_months(
+    symbol: str = Query("XAUUSD", description="Trading instrument symbol (XAUUSD, EURUSD)"),
+):
     """
-    Get list of available years and months from the marketdata table in NeonDB.
+    Get list of available years and months from NeonDB/MinIO for the selected symbol.
     """
-    global _cached_replay_months
-    if _cached_replay_months is not None:
-        return _cached_replay_months
+    from app.core.database import is_pool_ready
+    from app.services.candle_store import CandleArchiveError, get_candle_store, normalize_symbol
 
-    from app.core.database import get_db_conn, is_pool_ready
+    try:
+        norm_sym = normalize_symbol(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
-    if not is_pool_ready():
+    if norm_sym in _cached_replay_months:
+        return _cached_replay_months[norm_sym]
+
+    if norm_sym == "XAUUSD" and not is_pool_ready():
         raise HTTPException(status_code=503, detail="Database not ready")
 
     try:
-        with get_db_conn() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    """
-                    SELECT DISTINCT EXTRACT(YEAR FROM time)::int AS y,
-                                    EXTRACT(MONTH FROM time)::int AS m
-                    FROM marketdata_xauusd_m15
-                    ORDER BY y, m
-                    """
-                )
-                month_rows = cur.fetchall()
+        month_rows = get_candle_store().list_available_months("M15", symbol=norm_sym)
 
         result = [{"year": int(r[0]), "month": int(r[1])} for r in month_rows]
-        _cached_replay_months = result
+        _cached_replay_months[norm_sym] = result
         return result
 
+    except CandleArchiveError as e:
+        logger.error(f"Replay months archive error: {e}")
+        raise HTTPException(status_code=503, detail=str(e))
     except Exception as e:
         logger.error(f"Replay months error: {e}", exc_info=True)
         raise HTTPException(
@@ -1089,28 +1239,51 @@ async def get_replay_months():
 
 
 @router.get("/strategies")
-async def get_strategies():
+async def get_strategies(
+    symbol: Optional[str] = Query(None, description="Filter strategies by symbol (XAUUSD, EURUSD)"),
+):
     """
-    Get list of available C# strategy files in Other/Strategy_all directory.
+    Get list of available C# strategy files per symbol (Other/Strategy_gold, Other/Strategy_EURUSD).
     """
     try:
         from pathlib import Path
-        root_dir = Path(__file__).resolve().parents[4]
-        strategy_dir = root_dir / "Other" / "Strategy_all"
-        if not strategy_dir.exists():
-            strategy_dir = Path("B:/Project MT5/Other/Strategy_all")
-        
+        from app.services.candle_store import normalize_symbol
+
+        root_dir = Path(__file__).resolve().parents[5]
+        symbol_dirs = {
+            "XAUUSD": [root_dir / "Other" / "Strategy_gold", root_dir / "Other" / "Strategy_all"],
+            "EURUSD": [root_dir / "Other" / "Strategy_EURUSD"],
+        }
+
+        if symbol is not None:
+            try:
+                target_symbols = [normalize_symbol(symbol)]
+            except ValueError as e:
+                raise HTTPException(status_code=422, detail=str(e))
+        else:
+            target_symbols = ["XAUUSD", "EURUSD"]
+
         strategies = []
-        if strategy_dir.exists():
-            for f in sorted(strategy_dir.glob("*.cs")):
-                name_clean = f.stem.replace("_", " ")
-                strategies.append({
-                    "id": f.name,
-                    "filename": f.name,
-                    "label": name_clean,
-                    "path": str(f)
-                })
+        seen_ids = set()
+        for sym in target_symbols:
+            for sdir in symbol_dirs[sym]:
+                if not sdir.exists():
+                    continue
+                for f in sorted(sdir.glob("*.cs")):
+                    if (sym, f.name) in seen_ids:
+                        continue
+                    seen_ids.add((sym, f.name))
+                    name_clean = f.stem.replace("_", " ")
+                    strategies.append({
+                        "id": f.name,
+                        "filename": f.name,
+                        "label": name_clean,
+                        "symbol": sym,
+                        "path": str(f),
+                    })
         return {"strategies": strategies, "count": len(strategies)}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error listing strategies: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -1158,31 +1331,21 @@ async def get_replay_original_data(
     ts_from = datetime.combine(date_from, datetime.min.time())
     ts_to_excl = datetime.combine(date_to, datetime.min.time()) + _timedelta(days=1)
 
-    table_map = {
-        "M1": "marketdata_xauusd_m1",
-        "M5": "marketdata_xauusd_m5",
-        "M15": "marketdata_xauusd_m15",
-        "M30": "marketdata_xauusd_m30",
-        "H1": "marketdata_xauusd_h1",
-        "H4": "marketdata_xauusd_h4",
-    }
-    candle_table = table_map.get(timeframe.upper(), "marketdata_xauusd_m15")
+    from app.services.candle_store import CandleArchiveError, get_candle_store
+
+    candle_store = get_candle_store()
+    tf_key = timeframe.upper() if timeframe.upper() in ("M1", "M5", "M15", "M30", "H1", "H4") else "M15"
 
     try:
+        candle_dicts = candle_store.fetch_candles(tf_key, ts_from, ts_to_excl)
+        candle_rows = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"], c["spread"])
+            for c in candle_dicts
+        ]
+        month_rows = candle_store.list_available_months("M15")
+
         with get_db_conn() as conn:
             with conn.cursor() as cur:
-                # Fetch candles
-                cur.execute(
-                    f"""
-                    SELECT time, open, high, low, close, volume, ema200, spread
-                    FROM {candle_table}
-                    WHERE time >= %s AND time < %s
-                    ORDER BY time ASC
-                    """,
-                    (ts_from, ts_to_excl),
-                )
-                candle_rows = cur.fetchall()
-
                 # Fetch LLHH/BoS structure events
                 cur.execute(
                     """
@@ -1209,17 +1372,6 @@ async def get_replay_original_data(
                     (ts_from, ts_to_excl),
                 )
                 trade_rows = cur.fetchall()
-
-                # Fetch available months
-                cur.execute(
-                    """
-                    SELECT DISTINCT EXTRACT(YEAR FROM time)::int AS y,
-                                    EXTRACT(MONTH FROM time)::int AS m
-                    FROM marketdata_xauusd_m15
-                    ORDER BY y, m
-                    """
-                )
-                month_rows = cur.fetchall()
 
         candles = [
             {
@@ -1293,13 +1445,20 @@ async def get_replay_data(
     year_to: int = Query(..., description="End year"),
     month_to: int = Query(..., ge=1, le=12, description="End month (1-12)"),
     timeframe: str = Query("M15", description="Timeframe (M15, H1, H4)"),
+    symbol: str = Query("XAUUSD", description="Trading instrument symbol (XAUUSD, EURUSD)"),
 ):
     """
-    Fetch replay data for a custom date range from NeonDB.
-    Returns M15 candles (with EMA200), LLHH/BoS structure events, and backtest trades.
+    Fetch replay data for a custom date range from NeonDB/MinIO.
+    Returns candles (with EMA200), LLHH/BoS structure events, and backtest trades.
     """
     from datetime import date, timezone
     from app.core.database import get_db_conn, is_pool_ready
+    from app.services.candle_store import CandleArchiveError, get_candle_store, normalize_symbol
+
+    try:
+        norm_sym = normalize_symbol(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
     def _ts(dt) -> int:
         """Convert naive datetime (stored as UTC in DB) to UTC unix timestamp."""
@@ -1309,7 +1468,7 @@ async def get_replay_data(
             dt = dt.replace(tzinfo=timezone.utc)
         return int(dt.timestamp())
 
-    if not is_pool_ready():
+    if norm_sym == "XAUUSD" and not is_pool_ready():
         raise HTTPException(status_code=503, detail="Database not ready")
 
     # Validate date range
@@ -1330,115 +1489,53 @@ async def get_replay_data(
     ts_from = datetime.combine(date_from, datetime.min.time())
     ts_to_excl = datetime.combine(date_to, datetime.min.time()) + _timedelta(days=1)
 
+    from app.services.candle_store import CandleArchiveError, get_candle_store
+
     tf_upper = timeframe.upper()
-    table_map = {
-        "M1": "marketdata_xauusd_m1",
-        "M5": "marketdata_xauusd_m5",
-        "M15": "marketdata_xauusd_m15",
-        "M30": "marketdata_xauusd_m30",
-        "H1": "marketdata_xauusd_h1",
-        "H4": "marketdata_xauusd_h4",
-        "D1": "marketdata_xauusd_d1",
-        "DAY": "marketdata_xauusd_d1",
-        "W1": "marketdata_xauusd_w1",
-        "WEEK": "marketdata_xauusd_w1",
-    }
+    candle_store = get_candle_store()
 
     try:
-        with get_db_conn() as conn:
-            with conn.cursor() as cur:
-                # Fetch candles (Native table if exists, otherwise instant aggregation for D1 / W1)
-                if tf_upper in ("D1", "DAY"):
-                    cur.execute(
-                        """
-                        SELECT 
-                            date_trunc('day', time) as time,
-                            (array_agg(open ORDER BY time ASC))[1] as open,
-                            MAX(high) as high,
-                            MIN(low) as low,
-                            (array_agg(close ORDER BY time ASC))[array_upper(array_agg(close ORDER BY time ASC), 1)] as close,
-                            SUM(volume) as volume,
-                            COALESCE(AVG(ema200), 0) as ema200,
-                            COALESCE(AVG(spread), 4)::int as spread
-                        FROM marketdata_xauusd_m15
-                        WHERE time >= %s AND time < %s
-                        GROUP BY date_trunc('day', time)
-                        ORDER BY time ASC
-                        """,
-                        (ts_from, ts_to_excl),
-                    )
-                    candle_rows = cur.fetchall()
-                elif tf_upper in ("W1", "WEEK"):
-                    cur.execute(
-                        """
-                        SELECT 
-                            date_trunc('week', time) as time,
-                            (array_agg(open ORDER BY time ASC))[1] as open,
-                            MAX(high) as high,
-                            MIN(low) as low,
-                            (array_agg(close ORDER BY time ASC))[array_upper(array_agg(close ORDER BY time ASC), 1)] as close,
-                            SUM(volume) as volume,
-                            COALESCE(AVG(ema200), 0) as ema200,
-                            COALESCE(AVG(spread), 4)::int as spread
-                        FROM marketdata_xauusd_m15
-                        WHERE time >= %s AND time < %s
-                        GROUP BY date_trunc('week', time)
-                        ORDER BY time ASC
-                        """,
-                        (ts_from, ts_to_excl),
-                    )
-                    candle_rows = cur.fetchall()
-                else:
-                    candle_table = table_map.get(tf_upper, "marketdata_xauusd_m15")
-                    cur.execute(
-                        f"""
-                        SELECT time, open, high, low, close, volume, ema200, spread
-                        FROM {candle_table}
-                        WHERE time >= %s AND time < %s
-                        ORDER BY time ASC
-                        """,
-                        (ts_from, ts_to_excl),
-                    )
-                    candle_rows = cur.fetchall()
+        if tf_upper in ("D1", "DAY"):
+            candle_dicts = (
+                candle_store.fetch_candles("D1", ts_from, ts_to_excl, symbol=norm_sym)
+                if norm_sym != "XAUUSD"
+                else candle_store.fetch_aggregated_candles("day", ts_from, ts_to_excl, symbol=norm_sym)
+            )
+        elif tf_upper in ("W1", "WEEK"):
+            candle_dicts = (
+                candle_store.fetch_candles("W1", ts_from, ts_to_excl, symbol=norm_sym)
+                if norm_sym != "XAUUSD"
+                else candle_store.fetch_aggregated_candles("week", ts_from, ts_to_excl, symbol=norm_sym)
+            )
+        else:
+            tf_key = tf_upper if tf_upper in ("M1", "M5", "M15", "M30", "H1", "H4") else "M15"
+            candle_dicts = candle_store.fetch_candles(tf_key, ts_from, ts_to_excl, symbol=norm_sym)
 
-                # Fetch LLHH/BoS structure events (use M15 structures as overlay for D1/W1)
-                structure_tf = "M15" if tf_upper in ("D1", "DAY", "W1", "WEEK") else tf_upper
-                cur.execute(
-                    """
-                    SELECT type, direction_action, price, time, timeframe, status, previous_price, previous_time
-                    FROM llhhbosdata_xauusd
-                    WHERE time >= %s AND time < %s
-                    AND timeframe = %s
-                    ORDER BY time ASC
-                    """,
-                    (ts_from, ts_to_excl, structure_tf),
-                )
-                structure_rows = cur.fetchall()
+        candle_rows = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"], c["spread"])
+            for c in candle_dicts
+        ]
+        month_rows = candle_store.list_available_months("M15", symbol=norm_sym)
+        structure_tf = "M15" if tf_upper in ("D1", "DAY", "W1", "WEEK") else tf_upper
 
-                # Fetch backtest trades
-                cur.execute(
-                    """
-                          SELECT ticket, type, status, reject_reason, entry_price, exit_price, sl, tp,
-                              net_profit, session, entry_time, exit_time, lot_size,
-                              spread_cost, commission, swap
-                    FROM backtest_results_xauusd
-                    WHERE entry_time >= %s AND entry_time < %s
-                    ORDER BY entry_time ASC
-                    """,
-                    (date_from, date_to),
-                )
-                trade_rows = cur.fetchall()
-
-                # Fetch available months for the dropdown
-                cur.execute(
-                    """
-                    SELECT DISTINCT EXTRACT(YEAR FROM time)::int AS y,
-                                    EXTRACT(MONTH FROM time)::int AS m
-                    FROM marketdata_xauusd_m15
-                    ORDER BY y, m
-                    """
-                )
-                month_rows = cur.fetchall()
+        raw_structures = candle_store.fetch_structures(norm_sym, structure_tf, ts_from, ts_to_excl)
+        structures = [
+            {
+                **s,
+                "time": _ts(s["time"]),
+                "previous_time": _ts(s["previous_time"]),
+            }
+            for s in raw_structures
+        ]
+        raw_trades = candle_store.fetch_trades(norm_sym, ts_from, ts_to_excl)
+        trades = [
+            {
+                **t,
+                "entry_time": _ts(t["entry_time"]),
+                "exit_time": _ts(t["exit_time"]),
+            }
+            for t in raw_trades
+        ]
 
         candles = [
             {
@@ -1454,46 +1551,10 @@ async def get_replay_data(
             for r in candle_rows
         ]
 
-        structures = [
-            {
-                "type": r[0].strip() if r[0] else "",
-                "direction": r[1].strip() if r[1] else "",
-                "price": float(r[2]) if r[2] else 0.0,
-                "time": _ts(r[3]),
-                "timeframe": r[4],
-                "status": r[5],
-                "previous_price": float(r[6]) if r[6] else None,
-                "previous_time": _ts(r[7]),
-            }
-            for r in structure_rows
-        ]
-
-        trades = [
-            {
-                "ticket": r[0],
-                "type": r[1],
-                "status": r[2].strip() if r[2] else "EXECUTED",
-                "reject_reason": r[3].strip() if r[3] else None,
-                "entry_price": float(r[4]) if r[4] else None,
-                "exit_price": float(r[5]) if r[5] else None,
-                "sl": float(r[6]) if r[6] else None,
-                "tp": float(r[7]) if r[7] else None,
-                "net_profit": float(r[8]) if r[8] else None,
-                "session": r[9],
-                "entry_time": _ts(r[10]),
-                "exit_time": _ts(r[11]),
-                "lot_size": float(r[12]) if r[12] else None,
-                "spread_cost": float(r[13]) if len(r) > 13 and r[13] is not None else 0.0,
-                "commission": float(r[14]) if len(r) > 14 and r[14] is not None else 0.0,
-                "swap": float(r[15]) if len(r) > 15 and r[15] is not None else 0.0,
-            }
-            for r in trade_rows
-        ]
-
         available_months = [{"year": int(r[0]), "month": int(r[1])} for r in month_rows]
 
         logger.info(
-            f"[Replay {timeframe.upper()}] Fetched {len(candles)} candles, {len(structures)} structures, "
+            f"[Replay {norm_sym} {timeframe.upper()}] Fetched {len(candles)} candles, {len(structures)} structures, "
             f"{len(trades)} trades for {date_from} → {date_to}"
         )
 
@@ -1503,6 +1564,7 @@ async def get_replay_data(
             "trades": trades,
             "available_months": available_months,
             "meta": {
+                "symbol": norm_sym,
                 "timeframe": timeframe.upper(),
                 "date_from": str(date_from),
                 "date_to": str(date_to),
@@ -1526,6 +1588,7 @@ async def get_replay_data(
 async def get_pattern_candles(
     timestamp: str = Query(..., description="Pattern timestamp (ISO format)"),
     timeframe: str = Query("M15", description="Timeframe (M15, H1, H4)"),
+    symbol: str = Query("XAUUSD", description="Trading instrument symbol (XAUUSD, EURUSD)"),
 ):
     """
     Fetch a small OHLC window around a historical pattern's timestamp, plus every
@@ -1534,6 +1597,12 @@ async def get_pattern_candles(
     """
     from datetime import datetime, timedelta, timezone
     from app.core.database import get_db_conn, is_pool_ready
+    from app.services.candle_store import get_candle_store, normalize_symbol
+
+    try:
+        norm_sym = normalize_symbol(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
 
     def _ts(dt) -> int:
         if dt is None:
@@ -1542,7 +1611,7 @@ async def get_pattern_candles(
             dt = dt.replace(tzinfo=timezone.utc)
         return int(dt.timestamp())
 
-    if not is_pool_ready():
+    if norm_sym == "XAUUSD" and not is_pool_ready():
         raise HTTPException(status_code=503, detail="Database not ready")
 
     try:
@@ -1550,37 +1619,55 @@ async def get_pattern_candles(
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid timestamp: {timestamp}")
 
-    table_map = {
-        "M1": "marketdata_xauusd_m1",
-        "M5": "marketdata_xauusd_m5",
-        "M15": "marketdata_xauusd_m15",
-        "M30": "marketdata_xauusd_m30",
-        "H1": "marketdata_xauusd_h1",
-        "H4": "marketdata_xauusd_h4"
-    }
-    candle_table = table_map.get(timeframe.upper(), "marketdata_xauusd_m15")
+    tf_key = timeframe.upper() if timeframe.upper() in ("M1", "M5", "M15", "M30", "H1", "H4") else "M15"
 
     try:
+        candle_store = get_candle_store()
+        candle_dicts = candle_store.fetch_candles_around(tf_key, pattern_time, before=50, after=20, symbol=norm_sym)
+        candle_rows = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["ema200"])
+            for c in candle_dicts
+        ]
+        if norm_sym != "XAUUSD":
+            structure_rows = []
+            earliest_time_by_price = {}
+            if candle_rows:
+                window_start, window_end = candle_rows[0][0], candle_rows[-1][0]
+                minio_structs = candle_store.fetch_minio_structures(
+                    norm_sym, timeframe.upper(), window_start - timedelta(hours=2), window_end + timedelta(seconds=1)
+                )
+                structure_rows = [
+                    (s["type"], s["direction"], s["price"], s["time"], s["status"])
+                    for s in minio_structs
+                ]
+            return {
+                "symbol": norm_sym,
+                "candles": [
+                    {
+                        "time": _ts(r[0]),
+                        "open": float(r[1]),
+                        "high": float(r[2]),
+                        "low": float(r[3]),
+                        "close": float(r[4]),
+                        "ema200": float(r[5]) if r[5] is not None else None,
+                    }
+                    for r in candle_rows
+                ],
+                "structures": [
+                    {
+                        "type": r[0],
+                        "direction": r[1],
+                        "price": float(r[2]),
+                        "time": _ts(r[3]),
+                        "status": r[4],
+                        "origin_time": _ts(earliest_time_by_price.get(float(r[2]), r[3])),
+                    }
+                    for r in structure_rows
+                ],
+            }
+
         with get_db_conn() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    f"""
-                    (SELECT time, open, high, low, close, ema200
-                     FROM {candle_table}
-                     WHERE time <= %s
-                     ORDER BY time DESC
-                     LIMIT 50)
-                    UNION ALL
-                    (SELECT time, open, high, low, close, ema200
-                     FROM {candle_table}
-                     WHERE time > %s
-                     ORDER BY time ASC
-                     LIMIT 20)
-                    ORDER BY time ASC
-                    """,
-                    (pattern_time, pattern_time),
-                )
-                candle_rows = cur.fetchall()
 
                 structure_rows = []
                 earliest_time_by_price = {}
@@ -1700,15 +1787,10 @@ async def get_simulation_data(
     ts_from = datetime.combine(date_from, datetime.min.time())
     ts_to_excl = datetime.combine(date_to, datetime.min.time()) + _timedelta(days=1)
 
-    table_map = {
-        "M1": "marketdata_xauusd_m1",
-        "M5": "marketdata_xauusd_m5",
-        "M15": "marketdata_xauusd_m15",
-        "M30": "marketdata_xauusd_m30",
-        "H1": "marketdata_xauusd_h1",
-        "H4": "marketdata_xauusd_h4"
-    }
-    candle_table = table_map.get(timeframe.upper(), "marketdata_xauusd_m15")
+    from app.services.candle_store import get_candle_store
+
+    tf_key = timeframe.upper() if timeframe.upper() in ("M1", "M5", "M15", "M30", "H1", "H4") else "M15"
+    candle_store = get_candle_store()
 
     def _ts(dt):
         if dt is None:
@@ -1718,6 +1800,19 @@ async def get_simulation_data(
         return int(dt.timestamp())
 
     try:
+        candle_rows = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"])
+            for c in candle_store.fetch_candles(tf_key, ts_from, ts_to_excl)
+        ]
+        h1_rows = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"])
+            for c in candle_store.fetch_candles("H1", ts_from, ts_to_excl)
+        ]
+        h4_rows = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"])
+            for c in candle_store.fetch_candles("H4", ts_from, ts_to_excl)
+        ]
+
         with get_db_conn() as conn:
             with conn.cursor() as cur:
                 # Delete existing simulation decisions for this range to avoid duplicates
@@ -1735,12 +1830,6 @@ async def get_simulation_data(
                         conn.rollback()
 
                 cur.execute(
-                    f"SELECT time, open, high, low, close, volume, ema200 "
-                    f"FROM {candle_table} WHERE time >= %s AND time < %s ORDER BY time ASC",
-                    (ts_from, ts_to_excl),
-                )
-                candle_rows = cur.fetchall()
-                cur.execute(
                     "SELECT id, type, direction_action, price, time, timeframe, status, previous_price, previous_time "
                     "FROM llhhbosdata_xauusd WHERE time >= %s AND time < %s AND timeframe = %s ORDER BY time ASC, id ASC",
                     (ts_from, ts_to_excl, timeframe.upper()),
@@ -1752,18 +1841,6 @@ async def get_simulation_data(
                     (ts_from, ts_to_excl),
                 )
                 trade_rows = cur.fetchall()
-                cur.execute(
-                    "SELECT time, open, high, low, close, volume, ema200 "
-                    "FROM marketdata_xauusd_h1 WHERE time >= %s AND time < %s ORDER BY time ASC",
-                    (ts_from, ts_to_excl),
-                )
-                h1_rows = cur.fetchall()
-                cur.execute(
-                    "SELECT time, open, high, low, close, volume, ema200 "
-                    "FROM marketdata_xauusd_h4 WHERE time >= %s AND time < %s ORDER BY time ASC",
-                    (ts_from, ts_to_excl),
-                )
-                h4_rows = cur.fetchall()
     except Exception as e:
         logger.error(f"Simulation DB error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -1913,7 +1990,20 @@ async def get_single_event_simulation(
 ):
     """Run the OrchestratorAgent for a single historical event timestamp."""
     from loguru import logger as loguru_logger
-    cache_key = f"{symbol}_{timeframe}_{time}_{type}_{veto_mode}"
+    from app.services.candle_store import normalize_symbol
+
+    try:
+        norm_sym = normalize_symbol(symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    if norm_sym != "XAUUSD":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Model ML/LanceDB dan profil biaya Ghost Engine belum tersedia untuk {norm_sym}; simulasi dicegah agar tidak memakai preset Gold.",
+        )
+
+    cache_key = f"{norm_sym}_{timeframe}_{time}_{type}_{veto_mode}"
     if cache_key in _sim_event_endpoint_cache:
         loguru_logger.info(f"💾 Loaded /simulate-event response from memory cache for {cache_key}")
         return _sim_event_endpoint_cache[cache_key]
@@ -1946,15 +2036,11 @@ async def get_single_event_simulation(
     ts_from = datetime.combine(date_from, datetime.min.time())
     ts_to_excl = datetime.combine(date_to + timedelta(days=1), datetime.min.time())
 
-    table_map = {
-        "M1": "marketdata_xauusd_m1",
-        "M5": "marketdata_xauusd_m5",
-        "M15": "marketdata_xauusd_m15",
-        "M30": "marketdata_xauusd_m30",
-        "H1": "marketdata_xauusd_h1",
-        "H4": "marketdata_xauusd_h4"
-    }
-    candle_table = table_map.get(timeframe.upper(), "marketdata_xauusd_m15")
+    from app.services.candle_store import get_candle_store
+
+    tf_key = timeframe.upper() if timeframe.upper() in ("M1", "M5", "M15", "M30", "H1", "H4") else "M15"
+    candle_table = f"marketdata_xauusd_{tf_key.lower()}"
+    candle_store = get_candle_store()
 
     try:
         cache_key = (candle_table, date_from, date_to)
@@ -1966,16 +2052,20 @@ async def get_single_event_simulation(
                 candle_rows, structure_rows, h1_rows, h4_rows = cached_data
                 session_row = None
         else:
+            candle_rows = [
+                (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"], c["spread"])
+                for c in candle_store.fetch_candles(tf_key, ts_from, ts_to_excl)
+            ]
+            h1_rows = [
+                (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"])
+                for c in candle_store.fetch_candles("H1", ts_from, ts_to_excl)
+            ]
+            h4_rows = [
+                (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"])
+                for c in candle_store.fetch_candles("H4", ts_from, ts_to_excl)
+            ]
             with get_db_conn() as conn:
                 with conn.cursor() as cur:
-                    # Fetch candles up to event day
-                    cur.execute(
-                        f"SELECT time, open, high, low, close, volume, ema200, spread "
-                        f"FROM {candle_table} WHERE time >= %s AND time < %s ORDER BY time ASC",
-                        (ts_from, ts_to_excl),
-                    )
-                    candle_rows = cur.fetchall()
-
                     # Fetch structures up to the event day
                     cur.execute(
                         "SELECT id, type, direction_action, price, time, timeframe, status, previous_price, previous_time "
@@ -1983,22 +2073,6 @@ async def get_single_event_simulation(
                         (ts_from, ts_to_excl, timeframe.upper()),
                     )
                     structure_rows = cur.fetchall()
-
-                    # Fetch H1 candles
-                    cur.execute(
-                        "SELECT time, open, high, low, close, volume, ema200 "
-                        "FROM marketdata_xauusd_h1 WHERE time >= %s AND time < %s ORDER BY time ASC",
-                        (ts_from, ts_to_excl),
-                    )
-                    h1_rows = cur.fetchall()
-
-                    # Fetch H4 candles
-                    cur.execute(
-                        "SELECT time, open, high, low, close, volume, ema200 "
-                        "FROM marketdata_xauusd_h4 WHERE time >= %s AND time < %s ORDER BY time ASC",
-                        (ts_from, ts_to_excl),
-                    )
-                    h4_rows = cur.fetchall()
 
                     # Fetch active session zone for the event time
                     cur.execute(
@@ -2274,13 +2348,25 @@ async def get_single_event_simulation(
 async def clear_replay_cache(
     year_from: Optional[int] = Query(None, description="Start year to delete simulation decisions"),
     year_to: Optional[int] = Query(None, description="End year to delete simulation decisions"),
+    symbol: Optional[str] = Query(None, description="Optional symbol scope for cache invalidation"),
 ):
     """Clear the replay simulation candle, structure cache, and orchestrator state,
     and optionally delete simulation decisions for the specified year range.
     """
     global _sim_candle_cache, _sim_event_endpoint_cache
-    _sim_candle_cache.clear()
-    _sim_event_endpoint_cache.clear()
+    if symbol:
+        from app.services.candle_store import normalize_symbol
+        try:
+            norm_sym = normalize_symbol(symbol)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+        for k in [k for k in _sim_candle_cache if str(k).startswith(f"{norm_sym}_") or norm_sym == "XAUUSD"]:
+            _sim_candle_cache.pop(k, None)
+        for k in [k for k in _sim_event_endpoint_cache if str(k).startswith(f"{norm_sym}_")]:
+            _sim_event_endpoint_cache.pop(k, None)
+    else:
+        _sim_candle_cache.clear()
+        _sim_event_endpoint_cache.clear()
     
     # Also reset the simulation orchestrator state and warmup cache
     from loguru import logger as loguru_logger

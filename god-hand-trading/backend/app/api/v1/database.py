@@ -14,6 +14,15 @@ from datetime import datetime
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+MARKETDATA_TABLES = (
+    "marketdata_xauusd_m1",
+    "marketdata_xauusd_m5",
+    "marketdata_xauusd_m15",
+    "marketdata_xauusd_m30",
+    "marketdata_xauusd_h1",
+    "marketdata_xauusd_h4",
+)
+
 def parse_dt(val):
     if not val:
         return None
@@ -74,7 +83,7 @@ def check_last_row_exists(fp: Path, table_name: str) -> bool:
         elif table_name == "backtest_results_xauusd":
             conditions = ["entry_time = %s", "ticket = %s", "type = %s"]
             params = [parse_dt(row_dict.get("entry_time")), parse_int(row_dict.get("ticket")), row_dict.get("type")]
-        elif table_name in ("marketdata_xauusd_m15", "marketdata_xauusd_h1", "marketdata_xauusd_h4"):
+        elif table_name in MARKETDATA_TABLES:
             conditions = ["time = %s"]
             params = [parse_dt(row_dict.get("time"))]
         elif table_name == "sessionzone_xauusd":
@@ -116,11 +125,17 @@ def map_filename_to_table(filename: str) -> Optional[str]:
         return "llhhbosdata_xauusd"
     if fn_lower.startswith("backtest_results_xauusd"):
         return "backtest_results_xauusd"
-    if fn_lower.startswith("marketdata_xauusd_m15"):
+    if fn_lower.startswith("marketdata_xauusd_m1_"):
+        return "marketdata_xauusd_m1"
+    if fn_lower.startswith("marketdata_xauusd_m5_"):
+        return "marketdata_xauusd_m5"
+    if fn_lower.startswith("marketdata_xauusd_m15_"):
         return "marketdata_xauusd_m15"
-    if fn_lower.startswith("marketdata_xauusd_h1"):
+    if fn_lower.startswith("marketdata_xauusd_m30_"):
+        return "marketdata_xauusd_m30"
+    if fn_lower.startswith("marketdata_xauusd_h1_"):
         return "marketdata_xauusd_h1"
-    if fn_lower.startswith("marketdata_xauusd_h4"):
+    if fn_lower.startswith("marketdata_xauusd_h4_"):
         return "marketdata_xauusd_h4"
     if fn_lower.startswith("sessionzone_xauusd"):
         return "sessionzone_xauusd"
@@ -149,7 +164,7 @@ def unique_cols_for_table(table_name: str) -> List[str]:
         return ["time", "timeframe", "type", "price"]
     if table_name == "backtest_results_xauusd":
         return ["entry_time", "ticket", "type"]
-    if table_name in ("marketdata_xauusd_m15", "marketdata_xauusd_h1", "marketdata_xauusd_h4"):
+    if table_name in MARKETDATA_TABLES:
         return ["time"]
     if table_name == "sessionzone_xauusd":
         return ["start_time", "session"]
@@ -238,9 +253,7 @@ def csv_data_info(fp: Path, table_name: str):
 ALLOWED_TABLES = [
     "llhhbosdata_xauusd",
     "backtest_results_xauusd",
-    "marketdata_xauusd_m15",
-    "marketdata_xauusd_h1",
-    "marketdata_xauusd_h4",
+    *MARKETDATA_TABLES,
     "sessionzone_xauusd",
     "csv_load_log"
 ]
@@ -249,7 +262,10 @@ class NeonStats(BaseModel):
     llhhbosdata_xauusd: int = 0
     backtest_results_xauusd: int = 0
     csv_load_log: int = 0
+    marketdata_xauusd_m1: int = 0
+    marketdata_xauusd_m5: int = 0
     marketdata_xauusd_m15: int = 0
+    marketdata_xauusd_m30: int = 0
     marketdata_xauusd_h1: int = 0
     marketdata_xauusd_h4: int = 0
     sessionzone_xauusd: int = 0
@@ -362,7 +378,7 @@ def preview_table(
                 sort_col = "id"
                 if table == "csv_load_log":
                     sort_col = "id"
-                elif table in ("llhhbosdata_xauusd", "sessionzone_xauusd", "marketdata_xauusd_m15", "marketdata_xauusd_h1", "marketdata_xauusd_h4"):
+                elif table in ("llhhbosdata_xauusd", "sessionzone_xauusd", *MARKETDATA_TABLES):
                     sort_col = "time"
                 elif table == "backtest_results_xauusd":
                     sort_col = "entry_time"
@@ -543,6 +559,39 @@ def get_sync_status():
                             """,
                             params,
                         )
+                        neon_year_counts = {row[0]: row[1] for row in cur.fetchall()}
+
+                        # Include verified MinIO archived month counts so post-cleanup years stay synced
+                        tf_key = table_name.replace("marketdata_xauusd_", "").upper()
+                        minio_by_year: Dict[int, int] = {}
+                        try:
+                            from app.services.candle_archiver import DEFAULT_BACKUP_DIR
+                            import json
+
+                            manifest_file = DEFAULT_BACKUP_DIR / "archive_manifest.json"
+                            if manifest_file.exists():
+                                manifest_data = json.loads(manifest_file.read_text(encoding="utf-8"))
+                                for entry in manifest_data.values():
+                                    if entry.get("timeframe") == tf_key and entry.get("status") == "verified":
+                                        yr = int(entry["year"])
+                                        minio_by_year[yr] = minio_by_year.get(yr, 0) + int(entry.get("rows", 0))
+                        except Exception as me:
+                            logger.warning(f"[DB] Could not read MinIO manifest counts for {table_name}: {me}")
+
+                        for filename, year in year_ranges:
+                            neon_cnt = neon_year_counts.get(filename, 0)
+                            minio_cnt = minio_by_year.get(year, 0)
+                            # If Neon only holds active month while MinIO holds closed months, sum non-overlapping months
+                            if minio_cnt > 0 and neon_cnt < minio_cnt:
+                                cur.execute(
+                                    f"SELECT COUNT(*) FROM {table_name} WHERE EXTRACT(YEAR FROM time)::int = %s AND time >= date_trunc('month', NOW())",
+                                    (year,),
+                                )
+                                active_cnt = cur.fetchone()[0]
+                                db_counts[filename] = minio_cnt + active_cnt
+                            else:
+                                db_counts[filename] = max(neon_cnt, minio_cnt)
+                        continue
                     else:
                         filenames = [filename for filename, first_dt, last_dt in ranges]
                         values_sql = ", ".join(["%s"] * len(filenames))
@@ -639,7 +688,7 @@ def get_sync_diff(filename: str = Query(..., description="Name of the CSV file")
         unique_cols = ["time", "timeframe", "type", "price"]
     elif table_name == "backtest_results_xauusd":
         unique_cols = ["entry_time", "ticket", "type"]
-    elif table_name in ("marketdata_xauusd_m15", "marketdata_xauusd_h1", "marketdata_xauusd_h4"):
+    elif table_name in MARKETDATA_TABLES:
         unique_cols = ["time"]
     elif table_name == "sessionzone_xauusd":
         unique_cols = ["start_time", "session"]
@@ -665,7 +714,7 @@ def get_sync_diff(filename: str = Query(..., description="Name of the CSV file")
                 with get_db_conn() as conn:
                     with conn.cursor() as cur:
                         cur.execute(
-                            f"SELECT time, open, high, low, close, volume, spread, ema200, csv_filename FROM {table_name} WHERE EXTRACT(YEAR FROM time)::int = %s ORDER BY time;",
+                            f"SELECT time, open, high, low, close, volume, spread, ema200 FROM {table_name} WHERE EXTRACT(YEAR FROM time)::int = %s ORDER BY time;",
                             (year,),
                         )
                         db_rows = cur.fetchall()
@@ -763,20 +812,21 @@ def get_sync_diff(filename: str = Query(..., description="Name of the CSV file")
             rows=missing_csv_rows[:50]
         )
         
-    # CASE 2: DB has extra rows for this file
+    # CASE 2: DB has extra rows for this file (non-marketdata tables track csv_filename)
     db_rows_count = 0
-    try:
-        with get_db_conn() as conn:
-            with conn.cursor() as cur:
-                cur.execute(f"SELECT COUNT(id) FROM {table_name} WHERE csv_filename = %s;", (filename,))
-                db_rows_count = cur.fetchone()[0]
-    except Exception as exc:
-        logger.error(f"[DB] Error getting actual DB row count: {exc}")
+    if not table_name.startswith("marketdata_xauusd_"):
+        try:
+            with get_db_conn() as conn:
+                with conn.cursor() as cur:
+                    cur.execute(f"SELECT COUNT(id) FROM {table_name} WHERE csv_filename = %s;", (filename,))
+                    db_rows_count = cur.fetchone()[0]
+        except Exception as exc:
+            logger.error(f"[DB] Error getting actual DB row count: {exc}")
         
     if db_rows_count > len(parsed_rows):
         limit = db_rows_count - len(parsed_rows)
         sort_col = "id"
-        if table_name in ("llhhbosdata_xauusd", "sessionzone_xauusd", "marketdata_xauusd_m15", "marketdata_xauusd_h1", "marketdata_xauusd_h4"):
+        if table_name in ("llhhbosdata_xauusd", "sessionzone_xauusd", *MARKETDATA_TABLES):
             sort_col = "time"
         elif table_name == "backtest_results_xauusd":
             sort_col = "entry_time"

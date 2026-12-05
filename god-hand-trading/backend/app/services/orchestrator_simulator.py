@@ -790,31 +790,15 @@ def run_simulation(
     )
     _sim_t0 = _time.monotonic()
 
-    # Load session zones for simulation range in bulk
+    # Load session zones for simulation range in bulk (hybrid MinIO + NeonDB)
     session_zones = []
     try:
-        from app.core.database import get_db_conn
-        with get_db_conn() as conn:
-            with conn.cursor() as cur:
-                cur.execute(
-                    "SELECT session, is_dst, start_time, end_time, open_price, high_price, low_price, close_price, range_points "
-                    "FROM sessionzone_xauusd WHERE DATE(start_time) >= %s AND DATE(end_time) <= %s ORDER BY start_time ASC",
-                    (_to_dt(_first_ts).date(), _to_dt(_last_ts).date()),
-                )
-                session_zones = [
-                    {
-                        "session": r[0],
-                        "is_dst": r[1],
-                        "start_time": r[2],
-                        "end_time": r[3],
-                        "open_price": float(r[4]) if r[4] is not None else None,
-                        "high_price": float(r[5]) if r[5] is not None else None,
-                        "low_price": float(r[6]) if r[6] is not None else None,
-                        "close_price": float(r[7]) if r[7] is not None else None,
-                        "range_points": float(r[8]) if r[8] is not None else None,
-                    }
-                    for r in cur.fetchall()
-                ]
+        from datetime import timedelta as _td
+        from app.services.candle_store import get_candle_store
+
+        start_dt = _to_dt(_first_ts).replace(tzinfo=None)
+        end_dt_excl = _to_dt(_last_ts).replace(tzinfo=None) + _td(days=1)
+        session_zones = get_candle_store().fetch_session_zones("XAUUSD", start_dt, end_dt_excl)
         logger.info(f"Loaded {len(session_zones)} session zones for simulation range")
     except Exception as e:
         logger.warning(f"Could not load session zones for simulation bulk run: {e}")

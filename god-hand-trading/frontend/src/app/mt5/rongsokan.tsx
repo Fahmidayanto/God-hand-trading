@@ -25,6 +25,8 @@ import {
 import { cn } from "@/lib/utils";
 import MT5Footer from "./components/MT5Footer";
 import ChartToolbar from "./components/ChartToolbar";
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
 
 interface Trade {
   trade_id: string;
@@ -48,6 +50,7 @@ type ChartCandle = {
 };
 
 export default function RongsokanPage() {
+  const { symbol } = useMt5Symbol();
   const [stats, setStats] = useState({
     total_trades: 0,
     win_rate: 0,
@@ -740,7 +743,7 @@ export default function RongsokanPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/rongsokan-data-stream?symbol=XAUUSD&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
+      const chartUrl = `${apiUrl}/trading/chart/rongsokan-data-stream?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
 
       const response = await fetch(chartUrl);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -887,7 +890,7 @@ export default function RongsokanPage() {
     
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/rongsokan-data?symbol=XAUUSD&timeframe=${activeTimeframe}&center_date=${centerDate}`;
+      const chartUrl = `${apiUrl}/trading/chart/rongsokan-data?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&center_date=${centerDate}`;
       
       console.log('ðŸ”„ Fetching windowed data:', chartUrl);
       const response = await fetch(chartUrl);
@@ -1883,7 +1886,8 @@ export default function RongsokanPage() {
           <div className="glass-card mb-8">
             <div className="mb-5">
               <ChartToolbar
-                title={<span className="text-xl font-semibold"><BatteryCharging size={26} aria-hidden="true" className="text-[var(--text-primary)]" /> XAUUSD {activeTimeframe} Chart</span>}
+                instrumentSlot={<InstrumentSelector align="left" />}
+                title={<span className="text-xl font-semibold inline-flex items-center gap-2"><BatteryCharging size={26} aria-hidden="true" className="text-[var(--text-primary)]" /> {symbol} {activeTimeframe} Chart</span>}
                 activeTimeframe={activeTimeframe}
                 onTimeframeChange={handleTimeframeChange}
                 selectedYear={selectedYear}

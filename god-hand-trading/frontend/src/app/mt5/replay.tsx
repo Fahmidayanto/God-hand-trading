@@ -39,6 +39,8 @@ import {
 } from "@/components/valuecell/charts/liquidity-levels-primitive";
 import { useSessionZones } from "@/api/mt5_agents";
 import { followReplayPlayhead } from "./replay-chart";
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
 import { calculateClearSwingLiquidity, removeEqualHighLowOverlaps } from "./clear-swing-liquidity";
 import { calculateEqualHighLowPools } from "./equal-high-low";
 import { calculateFairValueGaps } from "./fair-value-gap";
@@ -412,9 +414,10 @@ const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
   yearTo: number, monthTo: number,
-  timeframe: string
+  timeframe: string,
+  symbol: string = "XAUUSD"
 ): Promise<ReplayData> {
-  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}`;
+  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   return res.json();
@@ -2358,6 +2361,11 @@ function processTradesForPlayhead(
 }
 
 export default function ReplayTrades() {
+  const { symbol } = useMt5Symbol();
+  const activeSymbolRef = useRef(symbol);
+  activeSymbolRef.current = symbol;
+  const priceDecimals = symbol === "EURUSD" ? 5 : 2;
+  const priceMinMove = symbol === "EURUSD" ? 0.00001 : 0.01;
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -3202,7 +3210,7 @@ export default function ReplayTrades() {
       // Auto-fetch H1 on-the-fly if not yet present in memory
       if (h1Candles.length === 0) {
         try {
-          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1");
+          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1", symbol);
           if (h1Data?.candles && h1Data.candles.length > 0) {
             h1Candles = h1Data.candles;
             setAllReplayData(prev => ({ ...prev, H1: h1Data }));
@@ -3216,7 +3224,7 @@ export default function ReplayTrades() {
       // Auto-fetch H4 on-the-fly if not yet present in memory
       if (h4Candles.length === 0) {
         try {
-          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4");
+          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4", symbol);
           if (h4Data?.candles && h4Data.candles.length > 0) {
             h4Candles = h4Data.candles;
             setAllReplayData(prev => ({ ...prev, H4: h4Data }));
@@ -3388,7 +3396,7 @@ export default function ReplayTrades() {
 
       if (h1Candles.length === 0) {
         try {
-          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1");
+          const h1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H1", symbol);
           if (h1Data?.candles && h1Data.candles.length > 0) {
             h1Candles = h1Data.candles;
             setAllReplayData(prev => ({ ...prev, H1: h1Data }));
@@ -3401,7 +3409,7 @@ export default function ReplayTrades() {
 
       if (h4Candles.length === 0) {
         try {
-          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4");
+          const h4Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "H4", symbol);
           if (h4Data?.candles && h4Data.candles.length > 0) {
             h4Candles = h4Data.candles;
             setAllReplayData(prev => ({ ...prev, H4: h4Data }));
@@ -3442,7 +3450,7 @@ export default function ReplayTrades() {
 
       const engineType = decisionEngine === "llm" ? "llm" : "rule";
       const payload = {
-        symbol: "XAUUSD",
+        symbol,
         anchor_timestamp: anchorTs,
         engine: engineType,
         ohlc: { M15: m15Bars, H1: h1Bars, H4: h4Bars },
@@ -3649,7 +3657,7 @@ export default function ReplayTrades() {
 
   // â”€â”€ Session Zones â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const sessionFromDate = `${yearFrom}-${String(monthFrom).padStart(2, "0")}-01`;
-  const { data: sessionZonesData } = useSessionZones(sessionFromDate, "XAUUSD");
+  const { data: sessionZonesData } = useSessionZones(sessionFromDate, symbol);
   useEffect(() => {
     const primitive = sessionZonesPrimitiveRef.current;
     if (!primitive) return;
@@ -3756,6 +3764,11 @@ export default function ReplayTrades() {
       borderDownColor: "#f43f5e",
       wickUpColor: "#22d3ee",
       wickDownColor: "#f43f5e",
+      priceFormat: {
+        type: "price",
+        precision: priceDecimals,
+        minMove: priceMinMove,
+      },
     });
 
     // Init markers plugin
@@ -3993,13 +4006,57 @@ export default function ReplayTrades() {
     ma50SeriesRef.current?.applyOptions({ visible: isMa50Visible });
   }, [isMa50Visible]);
 
-  // â”€â”€ Fetch Available Months â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Reset replay state & update price precision when symbol changes ──────
   useEffect(() => {
+    if (isPlaying) stopPlayback();
+    setReplayData(null);
+    setAllReplayData({});
+    allReplayDataRef.current = {};
+    setLoadError(null);
+    setCurrentIndex(0);
+    setRunningProfit(0);
+    setTradeStats({ total: 0, wins: 0, losses: 0 });
+    setActivePositions([]);
+    setLiquidityManualCloses({});
+    liquiditySnapshotCacheRef.current.clear();
+    liquidityStrategySnapshotRef.current.clear();
+    processedLLMEventsRef.current.clear();
+    setLlmRecommendation(null);
+    setLlmPositions([]);
+    candleTimeArrayRef.current = [];
+    candleTimeMapRef.current.clear();
+
+    const pf = { type: "price" as const, precision: priceDecimals, minMove: priceMinMove };
+    candleSeriesRef.current?.applyOptions({ priceFormat: pf });
+    emaSeriesRef.current?.applyOptions({ priceFormat: pf });
+    ma20SeriesRef.current?.applyOptions({ priceFormat: pf });
+    ma50SeriesRef.current?.applyOptions({ priceFormat: pf });
+
+    candleSeriesRef.current?.setData([]);
+    emaSeriesRef.current?.setData([]);
+    ma20SeriesRef.current?.setData([]);
+    ma50SeriesRef.current?.setData([]);
+    markersPluginRef.current?.setMarkers([]);
+    structurePrimitiveRef.current?.setLines([]);
+    tradesPrimitiveRef.current?.setTrades([]);
+    supplyDemandPrimitiveRef.current?.setZones([]);
+    liquidityPoolsPrimitiveRef.current?.setPools([]);
+    clearSwingPrimitiveRef.current?.setPools([]);
+    fvgPrimitiveRef.current?.setZones([]);
+    liquidityTargetPrimitiveRef.current?.setItems([]);
+    liquidityLevelsPrimitiveRef.current?.setLevels([]);
+  }, [symbol, priceDecimals, priceMinMove]);
+
+  // ── Fetch Available Months ──────────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false;
     const loadMonths = async () => {
       try {
-        const res = await fetch(`${BASE_URL}/trading/replay/months`);
+        const res = await fetch(`${BASE_URL}/trading/replay/months?symbol=${encodeURIComponent(symbol)}`);
+        if (cancelled) return;
         if (res.ok) {
           const data = await res.json();
+          if (cancelled) return;
           setDbMonths(data);
 
           if (data.length > 0) {
@@ -4028,11 +4085,16 @@ export default function ReplayTrades() {
           }
         }
       } catch (e) {
-        console.error("Failed to load available months:", e);
+        if (!cancelled) {
+          console.error("Failed to load available months:", e);
+        }
       }
     };
     loadMonths();
-  }, []);
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
 
   // Load Monthly Performance Summary on mount
   useEffect(() => {
@@ -4387,7 +4449,11 @@ export default function ReplayTrades() {
 
     // ponytail: lazy-load. M15 first (drives chart), H1/H4/D1/W1 in background after display ready.
     try {
-      const m15Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "M15");
+      const m15Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "M15", symbol);
+      if (activeSymbolRef.current !== symbol) {
+        clearInterval(interval);
+        return;
+      }
 
       // Display M15 immediately so user can start exploring
       const loadedDataMap: Record<string, ReplayData> = { M15: m15Data };
@@ -4422,8 +4488,9 @@ export default function ReplayTrades() {
       const backgroundTimeframes = ["H1", "H4", "D1", "W1"].filter(tf => tf !== activeTimeframe);
       void (async () => {
         const settled = await Promise.allSettled(
-          backgroundTimeframes.map(tf => fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf))
+          backgroundTimeframes.map(tf => fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf, symbol))
         );
+        if (activeSymbolRef.current !== symbol) return;
         const updatedMap: Record<string, ReplayData> = { ...allReplayDataRef.current };
         settled.forEach((result, idx) => {
           const tf = backgroundTimeframes[idx];
@@ -4440,7 +4507,7 @@ export default function ReplayTrades() {
       setIsLoading(false);
       setLoadProgress(prev => ({ ...prev, visible: false }));
     }
-  }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe]);
+  }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe, symbol]);
 
   const handleTimeframeChange = useCallback(async (tf: string) => {
     if (isPlaying) stopPlayback();
@@ -4459,7 +4526,7 @@ export default function ReplayTrades() {
     let newData = allReplayData[tf];
     if (!newData) {
       try {
-        newData = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf);
+        newData = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf, symbol);
         setAllReplayData(prev => ({ ...prev, [tf]: newData }));
         allReplayDataRef.current = { ...allReplayDataRef.current, [tf]: newData };
       } catch (err) {
@@ -4470,7 +4537,7 @@ export default function ReplayTrades() {
     // Pastikan data D1 juga tersedia untuk perhitungan PDH/PDL
     if (!allReplayDataRef.current?.D1 && !allReplayData.D1) {
       try {
-        const d1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "D1");
+        const d1Data = await fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, "D1", symbol);
         if (d1Data) {
           setAllReplayData(prev => ({ ...prev, D1: d1Data }));
           allReplayDataRef.current = { ...allReplayDataRef.current, D1: d1Data };
@@ -5369,14 +5436,14 @@ export default function ReplayTrades() {
 
       const row = [
         t.ticket,
-        "XAUUSD",
+        symbol,
         t.type.toUpperCase(),
         entryStructure,
         closeType,
-        entryPriceVal.toFixed(2),
-        exitPrice.toFixed(2),
-        finalSL.toFixed(2),
-        finalTP.toFixed(2),
+        entryPriceVal.toFixed(priceDecimals),
+        exitPrice.toFixed(priceDecimals),
+        finalSL.toFixed(priceDecimals),
+        finalTP.toFixed(priceDecimals),
         grossProfit.toFixed(2),
         spreadCost.toFixed(2),
         commission.toFixed(2),
@@ -5423,14 +5490,14 @@ export default function ReplayTrades() {
 
       const row = [
         r.ticket,
-        "XAUUSD",
+        symbol,
         r.type.toUpperCase(),
         entryStructure,
         "REJECTED",
-        entryPriceVal.toFixed(2),
+        entryPriceVal.toFixed(priceDecimals),
         "0.00",
-        (r.sl ?? 0).toFixed(2),
-        (r.tp ?? 0).toFixed(2),
+        (r.sl ?? 0).toFixed(priceDecimals),
+        (r.tp ?? 0).toFixed(priceDecimals),
         "0.00",
         "0.00",
         "0.00",
@@ -5489,7 +5556,7 @@ export default function ReplayTrades() {
     }
 
     downloadAnchor.setAttribute("href", csvContent);
-    downloadAnchor.setAttribute("download", `Backtest_Results_XAUUSD_${exportDateStr}-replay.csv`);
+    downloadAnchor.setAttribute("download", `Backtest_Results_${symbol}_${exportDateStr}-replay.csv`);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
@@ -5512,8 +5579,11 @@ export default function ReplayTrades() {
             <Clapperboard size={18} strokeWidth={1.8} aria-hidden="true" className="text-[var(--text-primary)]" />
           </div>
           <div>
-            <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] leading-none mb-0.5 whitespace-nowrap">
-              Replay Trades
+            <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] leading-none mb-0.5 whitespace-nowrap flex items-center gap-2">
+              <span>Replay Trades</span>
+              <span className="rounded-md bg-sky-500/15 border border-sky-400/40 px-1.5 py-0.5 text-[11px] font-mono font-semibold text-sky-600">
+                {symbol}
+              </span>
             </h1>
             <p className="text-[var(--text-tertiary)] text-[10px] sm:text-[11px] whitespace-nowrap">
               Replay historical trades & evaluate strategy
@@ -5638,6 +5708,9 @@ export default function ReplayTrades() {
           )}
 
           <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap">
+            {/* Instrument Dropdown */}
+            <InstrumentSelector align="right" compact />
+
             {/* Timeframe Dropdown (Compact) */}
             <div className="flex items-center gap-1">
               <CustomSelect

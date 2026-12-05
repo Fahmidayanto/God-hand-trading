@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     PGSSLMODE: str = "require"
     CSV_WATCH_PATH: str = ""
 
+    # MinIO S3 Storage (Parquet Archive)
+    MINIO_ENDPOINT: str = ""
+    MINIO_ACCESS_KEY: str = ""
+    MINIO_SECRET_KEY: str = ""
+    MINIO_BUCKET: str = "marketdata"
+    MINIO_SECURE: bool = False
+
     # Track 1 pipeline
     TRACK1_INTERVAL_SECONDS: int = 60   # How often to sync data (seconds)
 

@@ -90,13 +90,18 @@ export const useMarketStructure = () => {
   });
 };
 
-export const useMarketStructureLines = (fromDate?: string, toDate?: string) => {
+export const useMarketStructureLines = (
+  fromDate?: string,
+  toDate?: string,
+  symbol: string = "XAUUSD"
+) => {
   const params = new URLSearchParams();
   if (fromDate) params.set("from_date", fromDate);
   if (toDate) params.set("to_date", toDate);
+  params.set("symbol", symbol);
   const queryString = params.toString();
   return useQuery({
-    queryKey: ["agents", "market-structure-lines", fromDate ?? "2020-01-01"],
+    queryKey: ["agents", "market-structure-lines", symbol, fromDate ?? "2020-01-01"],
     queryFn: () => apiClient.get<MarketStructureLines>(`/agents/market-structure-lines?${queryString}`),
     refetchInterval: 900000, // Refresh every 15 minutes
     staleTime: 900000, // Don't refetch within 15 minutes
@@ -162,10 +167,10 @@ export interface BacktestTradesResponse {
   last_updated: string;
 }
 
-export const useBacktestTrades = () => {
+export const useBacktestTrades = (symbol: string = "XAUUSD") => {
   return useQuery({
-    queryKey: ["trading", "backtest-trades"],
-    queryFn: () => apiClient.get<BacktestTradesResponse>("/trading/backtest-trades"),
+    queryKey: ["trading", "backtest-trades", symbol],
+    queryFn: () => apiClient.get<BacktestTradesResponse>(`/trading/backtest-trades?symbol=${encodeURIComponent(symbol)}`),
     staleTime: 900000, // 15 min stale
   });
 };

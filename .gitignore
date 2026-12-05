@@ -105,3 +105,6 @@ nul
 
 # Scratch directory
 scratch/
+
+# External cloned reference repositories
+github/

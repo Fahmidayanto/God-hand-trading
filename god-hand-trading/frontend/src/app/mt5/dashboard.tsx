@@ -11,6 +11,8 @@ import { useAgentConsensus, useMarketStructure } from "@/api/mt5_agents";
 import { useActivityLogs, EVENT_TYPE_ICONS, SEVERITY_CLASSES } from "@/api/activity-logs";
 import { cn } from "@/lib/utils";
 import MT5Footer from "./components/MT5Footer";
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
 
 const StatusDot = ({ color }: { color: string }) => (
   <span
@@ -20,6 +22,7 @@ const StatusDot = ({ color }: { color: string }) => (
 );
 
 export default function MT5Dashboard() {
+  const { symbol } = useMt5Symbol();
   const { data: stats } = useDashboardStats();
   const { data: performanceStats } = usePerformanceStats(180);
   const { data: systemStatus } = useSystemStatus();
@@ -136,17 +139,22 @@ export default function MT5Dashboard() {
       >
         <div className="w-full px-4 sm:px-6 md:px-8 xl:px-12 py-6 max-w-[1920px] mx-auto">
           {/* Status Bar */}
-          <div className="status-bar mb-6">
-            <div className="status-live">
-              <div className="pulse-dot"></div>
-              <span>{systemStatus?.mt5_connected ? 'LIVE' : 'OFFLINE'}</span>
+          <div className="status-bar mb-6 flex-wrap justify-between gap-y-2">
+            <div className="flex items-center flex-wrap gap-x-6 gap-y-1">
+              <div className="status-live">
+                <div className="pulse-dot"></div>
+                <span>{systemStatus?.mt5_connected ? 'LIVE' : 'OFFLINE'}</span>
+              </div>
+              <span aria-hidden="true">•</span>
+              <span>Uptime: <strong>{systemStatus?.uptime_seconds ? `${Math.floor(systemStatus.uptime_seconds / 3600)}h ${Math.floor((systemStatus.uptime_seconds % 3600) / 60)}m` : '0h 0m'}</strong></span>
+              <span aria-hidden="true">•</span>
+              <span>Last Update: <strong>{new Date().toLocaleTimeString()}</strong></span>
+              <span aria-hidden="true">•</span>
+              <span>Account: <strong>{systemStatus?.account_number ?? 'N/A'}</strong></span>
             </div>
-            <span>•</span>
-            <span>Uptime: <strong>{systemStatus?.uptime_seconds ? `${Math.floor(systemStatus.uptime_seconds / 3600)}h ${Math.floor((systemStatus.uptime_seconds % 3600) / 60)}m` : '0h 0m'}</strong></span>
-            <span>•</span>
-            <span>Last Update: <strong>{new Date().toLocaleTimeString()}</strong></span>
-            <span>•</span>
-            <span>Account: <strong>{systemStatus?.account_number ?? 'N/A'}</strong></span>
+            <div className="ml-auto flex items-center">
+              <InstrumentSelector />
+            </div>
           </div>
 
           {/* Institutional Split (Preset 04): Left Side Telemetry (xl:col-span-4) + Right Main Canvas (xl:col-span-8) */}
@@ -162,7 +170,7 @@ export default function MT5Dashboard() {
                 {/* Balance Card */}
                 <div className="relative flex flex-col justify-between gap-2 p-4 rounded-[20px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
                   <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Account Balance</span>
+                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Account Balance (MT5)</span>
                     <span className="font-mono text-[9px] font-bold px-1.5 py-0.5 rounded bg-white border border-blue-200/80 text-slate-700 shadow-xs uppercase flex items-center gap-1">
                       <Wallet size={10} className="text-blue-500" />
                       <span>USD</span>

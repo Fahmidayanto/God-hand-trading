@@ -89,6 +89,7 @@ async def lifespan(app: FastAPI):
     # Initialize Neon PostgreSQL connection pool
     pipeline = None
     watcher = None
+    archiver = None
     try:
         from app.core.database import init_db_pool
         db_ready = init_db_pool(minconn=1, maxconn=20)
@@ -107,6 +108,12 @@ async def lifespan(app: FastAPI):
             app.state.watcher = watcher
             watcher.start()
             logger.info("[Watcher] [OK] CSV Watcher Service started")
+
+            # Start monthly candle archiver (NeonDB -> MinIO Parquet)
+            from app.services.candle_archiver import CandleArchiverService
+            archiver = CandleArchiverService()
+            app.state.archiver = archiver
+            archiver.start()
         else:
             logger.warning("[DB] [WARNING] Neon DB pool failed — Track 1 & Watcher pipeline NOT started")
     except Exception as e:
@@ -116,6 +123,13 @@ async def lifespan(app: FastAPI):
 
     # ── Shutdown ─────────────────────────────────────────────────────────────
     logger.info("[STOP] Shutting down application")
+
+    # Stop monthly candle archiver
+    if archiver is not None:
+        try:
+            archiver.stop()
+        except Exception as e:
+            logger.warning(f"[Archiver] Error stopping archiver: {e}")
 
     # Stop CSV watcher
     if watcher is not None:

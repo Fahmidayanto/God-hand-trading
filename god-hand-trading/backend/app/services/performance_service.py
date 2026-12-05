@@ -434,6 +434,32 @@ def get_real_drawdown(days_back: int = 30) -> Dict:
     return result
 
 
+def _load_minio_backtest_df(symbol: str):
+    from app.services.candle_store import get_candle_store, normalize_symbol
+
+    norm_sym = normalize_symbol(symbol)
+    store = get_candle_store()
+    if not store.minio_configured:
+        return None
+    df = store._read_minio_parquet(
+        f"backtest_results/symbol={norm_sym}/dataset=dev_bot_v1/backtest_results.parquet"
+    )
+    return df if not df.empty else None
+
+
+def _load_minio_summary_df(symbol: str):
+    from app.services.candle_store import get_candle_store, normalize_symbol
+
+    norm_sym = normalize_symbol(symbol)
+    store = get_candle_store()
+    if not store.minio_configured:
+        return None
+    df = store._read_minio_parquet(
+        f"backtest_results/symbol={norm_sym}/dataset=dev_bot_v1/backtest_summary.parquet"
+    )
+    return df if not df.empty else None
+
+
 def get_monthly_pnl_from_csv(symbol: str = "XAUUSD", year: Optional[int] = None, month: Optional[int] = None) -> List[Dict]:
     """
     Calculate monthly Profit/Loss from Backtest_Results CSV files.
@@ -465,8 +491,70 @@ def get_monthly_pnl_from_csv(symbol: str = "XAUUSD", year: Optional[int] = None,
     import os
     import csv
     from pathlib import Path
-    
+    import pandas as pd
+
     try:
+        minio_df = _load_minio_backtest_df(symbol)
+        if minio_df is not None:
+            if minio_df.empty:
+                return []
+            month_names = [
+                "", "January", "February", "March", "April", "May", "June",
+                "July", "August", "September", "October", "November", "December"
+            ]
+            df = minio_df.copy()
+            df["Status"] = df["Status"].astype(str).str.upper().str.strip()
+            df["EntryTime"] = pd.to_datetime(df["EntryTime"], errors="coerce")
+            df["ExitTime"] = pd.to_datetime(df["ExitTime"], errors="coerce")
+            df["Net_Profit"] = pd.to_numeric(df["Net_Profit"], errors="coerce").fillna(0.0)
+
+            buckets: Dict[tuple, Dict] = {}
+            for row in df.to_dict("records"):
+                is_exec = row["Status"] == "EXECUTED"
+                ts = row["ExitTime"] if is_exec and pd.notna(row["ExitTime"]) else row["EntryTime"]
+                if pd.isna(ts):
+                    continue
+                y_val, m_val = int(ts.year), int(ts.month)
+                if year is not None and y_val != year:
+                    continue
+                if month is not None and m_val != month:
+                    continue
+                key = (y_val, m_val)
+                b = buckets.setdefault(key, {
+                    "month": month_names[m_val],
+                    "year": y_val,
+                    "month_num": m_val,
+                    "trades": 0,
+                    "executed_trades": 0,
+                    "profit": 0.0,
+                    "loss": 0.0,
+                    "net_profit": 0.0,
+                    "winning_trades": 0,
+                    "losing_trades": 0,
+                })
+                b["trades"] += 1
+                if is_exec:
+                    np_val = float(row["Net_Profit"])
+                    b["executed_trades"] += 1
+                    b["net_profit"] += np_val
+                    if np_val > 0:
+                        b["profit"] += np_val
+                        b["winning_trades"] += 1
+                    elif np_val < 0:
+                        b["loss"] += np_val
+                        b["losing_trades"] += 1
+
+            out = []
+            for key in sorted(buckets.keys()):
+                b = buckets[key]
+                exec_n = b["executed_trades"]
+                b["profit"] = round(b["profit"], 2)
+                b["loss"] = round(b["loss"], 2)
+                b["net_profit"] = round(b["net_profit"], 2)
+                b["win_rate"] = round((b["winning_trades"] / exec_n) * 100, 1) if exec_n > 0 else 0.0
+                out.append(b)
+            return out
+
         # Find backtest_result directory
         project_root = Path(__file__).parent.parent.parent.parent.parent  # go up to Project MT5
         backtest_dir = project_root / "Backtest_result"
@@ -664,8 +752,18 @@ def list_available_years(symbol: str = "XAUUSD") -> List[int]:
         List of years: [2020, 2021, 2022, 2023, 2024, 2025, 2026]
     """
     from pathlib import Path
-    
+    import pandas as pd
+
     try:
+        minio_df = _load_minio_backtest_df(symbol)
+        if minio_df is not None:
+            if minio_df.empty:
+                return []
+            ts = pd.to_datetime(minio_df["ExitTime"], errors="coerce").fillna(
+                pd.to_datetime(minio_df["EntryTime"], errors="coerce")
+            )
+            return sorted({int(y) for y in ts.dropna().dt.year.tolist()})
+
         project_root = Path(__file__).parent.parent.parent.parent.parent
         backtest_dir = project_root / "Backtest_result"
         
@@ -716,6 +814,57 @@ def get_backtest_summary_from_csv(symbol: str = "XAUUSD", year: Optional[int] = 
     """
     import csv
     from pathlib import Path
+    import pandas as pd
+
+    minio_sum = _load_minio_summary_df(symbol)
+    if minio_sum is not None:
+        df_sum = minio_sum.copy()
+        if "Year" not in df_sum.columns:
+            df_sum["Year"] = pd.to_datetime(df_sum.get("StartDate"), errors="coerce").dt.year
+
+        per_year: Dict[int, Dict] = {}
+        for row in df_sum.to_dict("records"):
+            y_val = int(row["Year"]) if pd.notna(row.get("Year")) else None
+            if y_val is not None:
+                per_year[y_val] = {
+                    "max_drawdown": round(float(row.get("MaxDrawdown", 0) or 0), 2),
+                    "profit_factor": round(float(row.get("ProfitFactor", 0) or 0), 2),
+                    "win_rate": round(float(row.get("WinRate", 0) or 0), 2),
+                    "total_trades": int(row.get("TotalTrades", 0) or 0),
+                    "winning_trades": int(row.get("WinningTrades", 0) or 0),
+                    "losing_trades": int(row.get("LosingTrades", 0) or 0),
+                    "total_profit": round(float(row.get("TotalProfit", 0) or 0), 2),
+                }
+
+        if year is not None:
+            if year not in per_year:
+                return {}
+            return {**per_year[year], "per_year": {}}
+
+        rows = list(per_year.values())
+        if not rows:
+            return {}
+        total_trades = sum(r["total_trades"] for r in rows)
+        wins = sum(r["winning_trades"] for r in rows)
+        losses = sum(r["losing_trades"] for r in rows)
+        total_profit = round(sum(r["total_profit"] for r in rows), 2)
+        max_dd = round(max(r["max_drawdown"] for r in rows), 2)
+        weighted_pf = (
+            round(sum(r["profit_factor"] * r["total_trades"] for r in rows) / total_trades, 2)
+            if total_trades > 0
+            else 0.0
+        )
+        win_rate = round((wins / total_trades) * 100, 2) if total_trades > 0 else 0.0
+        return {
+            "max_drawdown": max_dd,
+            "profit_factor": weighted_pf,
+            "win_rate": win_rate,
+            "total_trades": total_trades,
+            "winning_trades": wins,
+            "losing_trades": losses,
+            "total_profit": total_profit,
+            "per_year": per_year,
+        }
 
     try:
         project_root = Path(__file__).parent.parent.parent.parent.parent
@@ -791,12 +940,42 @@ def get_monthly_trades_from_csv(symbol: str = "XAUUSD", year: int = None, month:
     """
     import csv
     from pathlib import Path
-    
+    import pandas as pd
+
     trades = []
     if not year or not month:
         return []
         
     try:
+        minio_df = _load_minio_backtest_df(symbol)
+        if minio_df is not None:
+            if minio_df.empty:
+                return []
+            df = minio_df.copy()
+            df["Status"] = df["Status"].astype(str).str.upper().str.strip()
+            df["ExitTime_dt"] = pd.to_datetime(df["ExitTime"], errors="coerce")
+            df["EntryTime_dt"] = pd.to_datetime(df["EntryTime"], errors="coerce")
+            sub = df[
+                (df["Status"] == "EXECUTED")
+                & (df["ExitTime_dt"].dt.year == year)
+                & (df["ExitTime_dt"].dt.month == month)
+            ].sort_values("ExitTime_dt", ascending=False)
+            for row in sub.to_dict("records"):
+                trades.append({
+                    "ticket": str(row.get("Ticket", "")),
+                    "symbol": str(row.get("Symbol", symbol)),
+                    "type": str(row.get("Type", "")),
+                    "entry_price": float(row.get("EntryPrice", 0) or 0),
+                    "exit_price": float(row.get("ExitPrice", 0) or 0),
+                    "sl": float(row.get("SL", 0) or 0),
+                    "tp": float(row.get("TP", 0) or 0),
+                    "net_profit": float(row.get("Net_Profit", 0) or 0),
+                    "session": str(row.get("Session", "")),
+                    "entry_time": row["EntryTime_dt"].strftime("%Y.%m.%d %H:%M:%S") if pd.notna(row["EntryTime_dt"]) else "",
+                    "exit_time": row["ExitTime_dt"].strftime("%Y.%m.%d %H:%M:%S") if pd.notna(row["ExitTime_dt"]) else "",
+                    "lot_size": float(row.get("LotSize", 0) or 0),
+                })
+            return trades
         project_root = Path(__file__).parent.parent.parent.parent.parent
         backtest_dir = project_root / "Backtest_result"
         

@@ -1,9 +1,12 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router";
-import { ChevronLeft, ChevronRight, Zap, Home, BarChart3, BatteryCharging, TrendingUp, Bot, Settings, Database, Clapperboard, Film, Ghost, Bell, User } from "lucide-react";
+import { ChevronLeft, ChevronRight, Zap, Home, BarChart3, BatteryCharging, TrendingUp, Bot, Settings, Database, Clapperboard, Film, Ghost, Bell, User, BookOpen } from "lucide-react";
+import { useMt5Symbol } from "../useMt5Symbol";
 
 export default function MT5Sidebar() {
   const location = useLocation();
+  const { symbol } = useMt5Symbol();
+  const withSymbol = (path: string) => (symbol === "XAUUSD" ? path : `${path}?symbol=${symbol}`);
 
   // Load initial collapsed state from localStorage
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -37,6 +40,7 @@ export default function MT5Sidebar() {
     { path: "/mt5/replay", label: "Replay Trades", icon: Clapperboard },
     { path: "/mt5/replay-original", label: "Replay Original", icon: Film },
     { path: "/mt5/simulation", label: "Ghost Engine", icon: Ghost },
+    { path: "/mt5/strategy-guide", label: "Vibranium Guide", icon: BookOpen },
   ];
 
   const isActive = (path: string) => location.pathname === path;
@@ -57,7 +61,7 @@ export default function MT5Sidebar() {
       {collapsed ? (
         <div className="flex flex-col items-center gap-3 mb-6 pb-4 border-b border-sky-200/80">
           <Link
-            to="/mt5"
+            to={withSymbol("/mt5")}
             className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400/20 via-indigo-400/10 to-purple-400/20 border border-sky-300/60 flex items-center justify-center shadow-[0_0_15px_rgba(56,189,248,0.2)] hover:border-sky-400 hover:shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:scale-105 active:scale-95 transition-all duration-200 relative group"
             title="God Hand Trading Bot"
           >
@@ -81,7 +85,7 @@ export default function MT5Sidebar() {
       ) : (
         <div className="flex items-center justify-between mb-6 pb-4 border-b border-sky-200/80">
           <Link
-            to="/mt5"
+            to={withSymbol("/mt5")}
             className="flex items-center gap-3 no-underline group min-w-0"
             title="God Hand Trading Bot"
           >
@@ -127,7 +131,7 @@ export default function MT5Sidebar() {
             return (
               <li key={link.path}>
                 <Link
-                  to={link.path}
+                  to={withSymbol(link.path)}
                   title={collapsed ? link.label : undefined}
                   className={`group flex items-center gap-3 py-3 rounded-lg text-[var(--text-secondary)] no-underline transition-all duration-200 [transition-timing-function:cubic-bezier(0.22,1,0.36,1)] hover:bg-[rgba(var(--neon-blue-rgb),0.1)] hover:text-[var(--neon-blue)] active:scale-[0.98] ${
                     collapsed ? "justify-center px-0" : "px-4 hover:translate-x-1.5"

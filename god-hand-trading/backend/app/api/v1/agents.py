@@ -246,45 +246,79 @@ async def get_market_structure():
 
 
 @router.get("/market-structure-lines")
-async def get_market_structure_lines(from_date: str = "2020-01-01", to_date: str = ""):
+async def get_market_structure_lines(
+    from_date: str = "2020-01-01",
+    to_date: str = "",
+    symbol: str = "XAUUSD",
+):
     """
-    Get market structure lines for chart visualization.
-    
-    Returns BoS, CHoCH, HH, and LL points for the specified date range.
-    These can be overlaid on the price chart to visualize market structure.
-    
-    Args:
-        from_date: Start date (ISO format, default "2020-01-01")
-        to_date: End date (ISO format, default "" = now)
-        
-    Returns:
-        Dictionary containing:
-        - bos_lines: List of Break of Structure points
-        - choch_lines: List of Change of Character points
-        - hh_points: List of Higher High points
-        - ll_points: List of Lower Low points
-        
-    Example Response:
-        {
-            "bos_lines": [...],
-            "choch_lines": [...],
-            "hh_points": [...],
-            "ll_points": [...]
-        }
+    Get market structure lines for chart visualization (from MinIO + active month NeonDB).
     """
     try:
+        from datetime import datetime, timezone
+        from app.services.candle_store import get_candle_store, normalize_symbol
+
+        try:
+            norm_sym = normalize_symbol(symbol)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+
+        store = get_candle_store()
+        if store.minio_configured:
+            start_dt = datetime.strptime(from_date[:10], "%Y-%m-%d")
+            end_dt = datetime.strptime(to_date[:10], "%Y-%m-%d") if to_date else datetime.utcnow().replace(year=datetime.utcnow().year + 1)
+            all_events = []
+            for tf in ("M15", "H1", "H4"):
+                all_events.extend(store.fetch_structures(norm_sym, tf, start_dt, end_dt))
+            bos_lines, choch_lines, hh_points, ll_points = [], [], [], []
+            for ev in all_events:
+                ts_dt = ev["time"]
+                ts_int = int(ts_dt.replace(tzinfo=timezone.utc).timestamp())
+                pt = {
+                    "time": ts_dt.strftime("%Y.%m.%d %H:%M:%S"),
+                    "timestamp": ts_int,
+                    "price": ev["price"],
+                    "type": ev["type"],
+                    "direction": (ev["direction"] or "").upper(),
+                    "timeframe": ev["timeframe"],
+                    "status": ev.get("status") or "",
+                    "previous_price": ev.get("previous_price"),
+                }
+                t_up = (ev["type"] or "").upper()
+                if "BOS" in t_up:
+                    bos_lines.append(pt)
+                elif "CHOCH" in t_up:
+                    choch_lines.append(pt)
+                elif t_up == "HH":
+                    hh_points.append(pt)
+                elif t_up == "LL":
+                    ll_points.append(pt)
+            lines = {
+                "symbol": norm_sym,
+                "bos_lines": bos_lines,
+                "choch_lines": choch_lines,
+                "hh_points": hh_points,
+                "ll_points": ll_points,
+                "total_points": len(bos_lines) + len(choch_lines) + len(hh_points) + len(ll_points),
+                "time_range_hours": 0,
+                "last_updated": datetime.utcnow().isoformat(),
+            }
+            return JSONResponse(content=lines)
+
         from app.services.market_structure_lines_reader import MarketStructureLinesReader
-        
+
         reader = MarketStructureLinesReader()
         lines = reader.get_market_structure_lines(from_date=from_date, to_date=to_date)
-        
+
         logger.debug(
             f"[API] Returning {lines['total_points']} structure points "
             f"({from_date} to {to_date or 'now'})"
         )
-        
+
         return JSONResponse(content=lines)
-    
+
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Market structure lines error: {e}", exc_info=True)
         raise HTTPException(
@@ -529,7 +563,7 @@ def generate_sql_query(user_query: str, client: genai.Client) -> str:
         "1. `llhhbosdata_xauusd` - data market structure (kolom: id, type, direction_action, price, time, timeframe, status, previous_price, previous_time, csv_filename)\n"
         "2. `backtest_results_xauusd` - data trade backtest (kolom: id, ticket, symbol, type, entry_price, exit_price, sl, tp, profit, spread_cost, commission, swap, net_profit, session, session_isdst, entry_time, exit_time, lot_size, magic_number, timeframe, status, reject_reason, csv_filename)\n"
         "3. `sessionzone_xauusd` - data session zones (kolom: id, start_time, end_time, duration_bars, session, status, is_dst, open_price, high_price, low_price, close_price, range_points, csv_filename)\n"
-        "4. `marketdata_xauusd_m15`, `marketdata_xauusd_h1`, `marketdata_xauusd_h4` - data candlestick (kolom: time, open, high, low, close, volume, spread, ema200, csv_filename)\n\n"
+        "4. `marketdata_xauusd_m15`, `marketdata_xauusd_h1`, `marketdata_xauusd_h4` - data candlestick (kolom: time, open, high, low, close, volume, spread, ema200)\n\n"
         "Tugasmu:\n"
         "1. Jika user menanyakan tentang statistik, trade, market structure, candle, atau informasi apa pun yang ada di database, "
         "tulis satu query SQL SELECT yang valid dan tepat untuk menjawab pertanyaannya.\n"

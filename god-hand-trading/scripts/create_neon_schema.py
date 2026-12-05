@@ -290,7 +290,6 @@ def create_schema(conn):
                 volume BIGINT,
                 spread INT,
                 ema200 DECIMAL(10, 2),
-                csv_filename VARCHAR(255),
                 loaded_at TIMESTAMP DEFAULT NOW(),
                 UNIQUE(time)
             )
@@ -309,7 +308,6 @@ def create_schema(conn):
                 volume BIGINT,
                 spread INT,
                 ema200 DECIMAL(10, 2),
-                csv_filename VARCHAR(255),
                 loaded_at TIMESTAMP DEFAULT NOW(),
                 UNIQUE(time)
             )
@@ -328,7 +326,6 @@ def create_schema(conn):
                 volume BIGINT,
                 spread INT,
                 ema200 DECIMAL(10, 2),
-                csv_filename VARCHAR(255),
                 loaded_at TIMESTAMP DEFAULT NOW(),
                 UNIQUE(time)
             )

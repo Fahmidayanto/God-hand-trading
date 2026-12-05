@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import MT5Footer from "./components/MT5Footer";
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
 import {
   Chart as ChartJS,
   CategoryScale,
@@ -67,6 +69,7 @@ interface MonthlyPNLData {
 }
 
 export default function PerformancePage() {
+  const { symbol } = useMt5Symbol();
   const pageRef = useRef<HTMLDivElement>(null);
   const [monthlyPNL, setMonthlyPNL] = useState<MonthlyPNLData[]>([]);
   const [availableYears, setAvailableYears] = useState<number[]>([]);
@@ -111,7 +114,7 @@ export default function PerformancePage() {
     
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?year=${year}&month=${monthNum}`);
+      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
       if (response.ok) {
         const result = await response.json();
         setSelectedMonthTrades(result.data || []);
@@ -124,16 +127,24 @@ export default function PerformancePage() {
   };
 
   useEffect(() => {
+    setSelectedYear(null);
+    setSelectedMonth(null);
+    setMonthlyPNL([]);
+    setSelectedMonthTrades([]);
+    setSummary({ max_drawdown: 0, profit_factor: 0, win_rate: 0 });
+  }, [symbol]);
+
+  useEffect(() => {
     loadAvailableYears();
     loadPerformanceData();
     const interval = setInterval(loadPerformanceData, 10000);
     return () => clearInterval(interval);
-  }, [selectedYear, selectedMonth]);
+  }, [selectedYear, selectedMonth, symbol]);
 
   const loadAvailableYears = async () => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/backtest/available-years`);
+      const response = await fetch(`${apiUrl}/performance/backtest/available-years?symbol=${encodeURIComponent(symbol)}`);
       if (response.ok) {
         const data = await response.json();
         setAvailableYears(data.years || []);
@@ -148,6 +159,7 @@ export default function PerformancePage() {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
       const params = new URLSearchParams();
+      params.append('symbol', symbol);
       if (selectedYear) params.append('year', selectedYear.toString());
       if (selectedMonth) params.append('month', selectedMonth.toString());
       const queryString = params.toString() ? '?' + params.toString() : '';
@@ -603,6 +615,15 @@ export default function PerformancePage() {
                     USD
                   </span>
                 </div>
+              </div>
+
+              {/* Instrument */}
+              <div className="flex flex-col gap-2 min-w-[180px] flex-1">
+                <label className="flex items-center gap-2 text-[11px] text-[var(--text-tertiary)] uppercase tracking-[0.15em] font-semibold">
+                  <Activity className="w-3.5 h-3.5 text-[var(--neon-blue)]" />
+                  Instrument
+                </label>
+                <InstrumentSelector fullWidth align="right" />
               </div>
 
               {/* Clear Filters */}

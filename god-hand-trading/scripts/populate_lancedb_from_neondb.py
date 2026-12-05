@@ -139,12 +139,35 @@ def main():
         # Load NeonDB tables into DataFrames for fast O(1) in-memory joining
         logger.info("Fetching data from NeonDB...")
 
-        # Load market data in date-range chunks over fresh connections each (see
-        # fetch_table_chunked docstring for why -- these are the largest tables).
+        # Load market data via unified CandleStore (MinIO archived months + NeonDB active month),
+        # falling back to chunked NeonDB fetch if MinIO is not configured.
         MARKET_COLS = "time, open::float, high::float, low::float, close::float, volume, spread, ema200::float"
-        df_m15 = fetch_table_chunked("marketdata_xauusd_m15", MARKET_COLS)
-        df_h1 = fetch_table_chunked("marketdata_xauusd_h1", MARKET_COLS)
-        df_h4 = fetch_table_chunked("marketdata_xauusd_h4", MARKET_COLS)
+
+        def load_marketdata_df(tf: str, table_name: str) -> pd.DataFrame:
+            backend_dir = str(ROOT_DIR / "backend")
+            if backend_dir not in sys.path:
+                sys.path.insert(0, backend_dir)
+            from dotenv import load_dotenv
+            load_dotenv(ROOT_DIR / "backend" / ".env")
+            from app.core.database import init_db_pool
+            from app.services.candle_store import get_candle_store
+
+            init_db_pool()
+            store = get_candle_store()
+            if not store.minio_configured:
+                return fetch_table_chunked(table_name, MARKET_COLS)
+            months = store.list_available_months(tf)
+            if not months:
+                return fetch_table_chunked(table_name, MARKET_COLS)
+            start_dt = datetime(months[0][0], months[0][1], 1)
+            last_y, last_m = months[-1]
+            end_dt = datetime(last_y + 1, 1, 1) if last_m == 12 else datetime(last_y, last_m + 1, 1)
+            rows = store.fetch_candles(tf, start_dt, end_dt)
+            return pd.DataFrame(rows)
+
+        df_m15 = load_marketdata_df("M15", "marketdata_xauusd_m15")
+        df_h1 = load_marketdata_df("H1", "marketdata_xauusd_h1")
+        df_h4 = load_marketdata_df("H4", "marketdata_xauusd_h4")
 
         logger.info(f"Loaded market data: M15={len(df_m15)} rows, H1={len(df_h1)} rows, H4={len(df_h4)} rows.")
 

@@ -115,14 +115,18 @@ const STRUCTURE_COLORS: Record<string, string> = {
 
 // â”€â”€ API helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+import InstrumentSelector from "./components/InstrumentSelector";
+import { useMt5Symbol } from "./useMt5Symbol";
+
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
   yearTo: number, monthTo: number,
-  timeframe: string
+  timeframe: string,
+  symbol: string = "XAUUSD"
 ): Promise<ReplayData> {
-  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}`;
+  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   return res.json();
@@ -699,6 +703,7 @@ const getRejectReason = (frame: any): { label: string; detail: string } => {
 // â”€â”€ Types for simulation helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 export default function SimulationOfDead() {
+  const { symbol } = useMt5Symbol();
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -830,6 +835,7 @@ export default function SimulationOfDead() {
     const params = new URLSearchParams({
       timestamp: selectedPattern.timestamp ?? "",
       timeframe: selectedPattern.timeframe ?? "M15",
+      symbol,
     });
 
     fetch(`${BASE_URL}/trading/pattern-candles?${params.toString()}`)
@@ -855,7 +861,7 @@ export default function SimulationOfDead() {
 
   // Session zones for replay chart
   const fromDateStr = `${yearFrom}-${String(monthFrom).padStart(2, "0")}-01`;
-  const { data: sessionZonesData } = useSessionZones(fromDateStr, "XAUUSD");
+  const { data: sessionZonesData } = useSessionZones(fromDateStr, symbol);
   useEffect(() => {
     const primitive = sessionZonesPrimitiveRef.current;
     if (!primitive) return;
@@ -972,7 +978,7 @@ export default function SimulationOfDead() {
     }
 
     // Clear backend replay cache and delete simulation decisions for the selected year range when stop is clicked
-    fetch(`${BASE_URL}/trading/replay/clear-cache?year_from=${yearFrom}&year_to=${yearTo}`, { method: "POST" })
+    fetch(`${BASE_URL}/trading/replay/clear-cache?year_from=${yearFrom}&year_to=${yearTo}&symbol=${encodeURIComponent(symbol)}`, { method: "POST" })
       .catch(err => console.error("Failed to clear replay cache:", err));
 
     if (replayData) {
@@ -1136,7 +1142,7 @@ export default function SimulationOfDead() {
   useEffect(() => {
     const loadMonths = async () => {
       try {
-        const res = await fetch(`${BASE_URL}/trading/replay/months`);
+        const res = await fetch(`${BASE_URL}/trading/replay/months?symbol=${encodeURIComponent(symbol)}`);
         if (res.ok) {
           const data = await res.json();
           setDbMonths(data);
@@ -1171,13 +1177,13 @@ export default function SimulationOfDead() {
       }
     };
     loadMonths();
-  }, []);
+  }, [symbol]);
 
   // Load Monthly Performance Summary on mount
   useEffect(() => {
     const loadMonthlyPNL = async () => {
       try {
-        const response = await fetch(`${BASE_URL}/performance/monthly-pnl`);
+        const response = await fetch(`${BASE_URL}/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`);
         if (response.ok) {
           const res = await response.json();
           setMonthlyPNL(res.data && Array.isArray(res.data) ? res.data : []);
@@ -1187,7 +1193,7 @@ export default function SimulationOfDead() {
       }
     };
     loadMonthlyPNL();
-  }, []);
+  }, [symbol]);
 
   // Load saved scenarios on mount
   useEffect(() => {
@@ -1509,7 +1515,7 @@ export default function SimulationOfDead() {
     try {
       const timeframes = ["M15", "H1", "H4"];
       const results = await Promise.all(
-        timeframes.map(tf => fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf))
+        timeframes.map(tf => fetchReplayData(yearFrom, monthFrom, yearTo, monthTo, tf, symbol))
       );
       clearInterval(interval);
 
@@ -1570,7 +1576,7 @@ export default function SimulationOfDead() {
       setIsLoading(false);
       setLoadProgress(prev => ({ ...prev, visible: false }));
     }
-  }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe, orchestratorEnabled]);
+  }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe, orchestratorEnabled, symbol]);
 
   const handleTimeframeChange = useCallback((tf: string) => {
     if (isPlaying) stopPlayback();
@@ -1613,7 +1619,7 @@ export default function SimulationOfDead() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
-      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?year=${year}&month=${monthNum}`);
+      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
       if (response.ok) {
         const result = await response.json();
         setSelectedMonthTrades(result.data || []);
@@ -2267,7 +2273,7 @@ export default function SimulationOfDead() {
       activeSimFetchesRef.current += 1;
       pendingSimTimesRef.current.add(cacheKey);
 
-      const url = `${BASE_URL}/trading/simulate-event?time=${latestEvent.time}&timeframe=${activeTimeframe}&type=${latestEvent.type}&veto_mode=${vetoMode}`;
+      const url = `${BASE_URL}/trading/simulate-event?time=${latestEvent.time}&timeframe=${activeTimeframe}&symbol=${encodeURIComponent(symbol)}&type=${latestEvent.type}&veto_mode=${vetoMode}`;
       fetch(url, { signal: controller.signal })
         .then(res => {
           if (!res.ok) throw new Error("Failed to fetch event simulation");
@@ -2540,6 +2546,7 @@ export default function SimulationOfDead() {
           <div className="flex items-center gap-2">
             {/* Timeframe selector (tiru 100% dari page trades) */}
             <div className="flex items-center gap-2 mr-2">
+              <InstrumentSelector align="right" compact />
               <span className="text-[10px] uppercase tracking-wider text-[var(--text-secondary,#94a3b8)]">Timeframe</span>
               <div className="inline-flex items-center gap-1 p-0.5 bg-sky-100/40 border border-sky-200/80 rounded-xl shadow-sm">
                 {["M15", "H1", "H4"].map((tf) => (

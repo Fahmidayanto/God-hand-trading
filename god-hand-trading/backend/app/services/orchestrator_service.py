@@ -334,44 +334,21 @@ def run_orchestrator_from_db(symbol: str = "XAUUSD") -> Optional[Dict[str, Any]]
         return None
 
     try:
-        candles_m15 = []
-        candles_h1 = []
-        candles_h4 = []
+        from app.services.candle_store import get_candle_store
 
-        with get_db_conn() as conn:
-            with conn.cursor() as cur:
-                # Query M15
-                cur.execute(
-                    """
-                    SELECT time, open, high, low, close, volume
-                    FROM marketdata_xauusd_m15
-                    ORDER BY time DESC
-                    LIMIT 100
-                    """
-                )
-                rows_m15 = cur.fetchall()
-                
-                # Query H1
-                cur.execute(
-                    """
-                    SELECT time, open, high, low, close, volume
-                    FROM marketdata_xauusd_h1
-                    ORDER BY time DESC
-                    LIMIT 100
-                    """
-                )
-                rows_h1 = cur.fetchall()
-
-                # Query H4
-                cur.execute(
-                    """
-                    SELECT time, open, high, low, close, volume
-                    FROM marketdata_xauusd_h4
-                    ORDER BY time DESC
-                    LIMIT 100
-                    """
-                )
-                rows_h4 = cur.fetchall()
+        candle_store = get_candle_store()
+        rows_m15 = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"])
+            for c in reversed(candle_store.fetch_latest_candles("M15", 100))
+        ]
+        rows_h1 = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"])
+            for c in reversed(candle_store.fetch_latest_candles("H1", 100))
+        ]
+        rows_h4 = [
+            (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"])
+            for c in reversed(candle_store.fetch_latest_candles("H4", 100))
+        ]
 
         # Check if we have enough candles (at least 30) for M15
         if len(rows_m15) < 30:
