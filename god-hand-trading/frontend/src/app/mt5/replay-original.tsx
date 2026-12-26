@@ -101,14 +101,22 @@ const TIMEFRAME_OPTIONS = ["M15", "H1", "H4"];
 const EMPTY_POSITIONS: any[] = [];
 const EMPTY_STRUCTURES: StructureEvent[] = [];
 
+const RUST_REPLAY_BASE_URL = "http://127.0.0.1:8090/api/v1";
+
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
   yearTo: number, monthTo: number,
   timeframe: string,
   symbol: string = "XAUUSD"
 ): Promise<ReplayData> {
-  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
-  const res = await fetch(url);
+  const qs = `year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
+  try {
+    const r = await fetch(`${RUST_REPLAY_BASE_URL}/trading/replay?${qs}`);
+    if (r.ok) return r.json();
+  } catch {
+    // Fallback to FastAPI when :8090 is offline.
+  }
+  const res = await fetch(`${BASE_URL}/trading/replay?${qs}`);
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   return res.json();
 }

@@ -682,9 +682,10 @@ export default function RongsokanPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/rongsokan-data-stream?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
+      const chartPath = `/trading/chart/rongsokan-data-stream?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
 
-      const response = await fetch(chartUrl);
+      let response: Response;
+      try { response = await fetch(`http://127.0.0.1:8090/api/v1${chartPath}`); if (!response.ok) throw new Error(); } catch { response = await fetch(`${apiUrl}${chartPath}`); }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const reader = response.body!.getReader();
@@ -829,10 +830,10 @@ export default function RongsokanPage() {
     
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/rongsokan-data?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&center_date=${centerDate}`;
-      
-      console.log('ðŸ”„ Fetching windowed data:', chartUrl);
-      const response = await fetch(chartUrl);
+      const chartPath = `/trading/chart/rongsokan-data?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&center_date=${centerDate}`;
+
+      let response: Response;
+      try { response = await fetch(`http://127.0.0.1:8090/api/v1${chartPath}`); if (!response.ok) throw new Error(); } catch { response = await fetch(`${apiUrl}${chartPath}`); }
       
       if (response.ok) {
         const data = await response.json();

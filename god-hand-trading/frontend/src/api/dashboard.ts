@@ -65,10 +65,20 @@ export const useDashboardStats = () => {
   });
 };
 
+const RUST_API_URL = "http://127.0.0.1:8090/api/v1";
+
 export const usePerformanceStats = (days: number = 180) => {
   return useQuery({
     queryKey: ["performance", "stats", days],
-    queryFn: () => apiClient.get<PerformanceStats>(`/performance/stats?days=${days}`),
+    queryFn: async () => {
+      try {
+        const res = await fetch(`${RUST_API_URL}/performance/stats?days=${days}`);
+        if (res.ok) return (await res.json()) as PerformanceStats;
+      } catch {
+        // Fallback to FastAPI when rust-replay-server (:8090) is not running.
+      }
+      return apiClient.get<PerformanceStats>(`/performance/stats?days=${days}`);
+    },
     refetchInterval: 30000, // Refresh every 30 seconds
   });
 };

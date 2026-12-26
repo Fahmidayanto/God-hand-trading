@@ -63,7 +63,7 @@ export interface InitOutput {
     readonly wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___js_sys_fb1bf8c26fd7359___Function_fn_wasm_bindgen_a821dad396460f0f___JsValue_____wasm_bindgen_a821dad396460f0f___sys__Undefined___js_sys_fb1bf8c26fd7359___Function_fn_wasm_bindgen_a821dad396460f0f___JsValue_____wasm_bindgen_a821dad396460f0f___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___wasm_bindgen_a821dad396460f0f___JsValue__core_37adf5fa73ae8b92___result__Result_____wasm_bindgen_a821dad396460f0f___JsError___true_: (a: number, b: number, c: any) => [number, number];
     readonly wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___wasm_bindgen_a821dad396460f0f___JsValue______true_: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___web_sys_1317a82cf2c8c337___features__gen_Event__Event______true_: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___web_sys_c6093b309d0e956d___features__gen_Event__Event______true_: (a: number, b: number, c: any) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;

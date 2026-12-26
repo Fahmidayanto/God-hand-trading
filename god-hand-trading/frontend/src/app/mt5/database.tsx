@@ -142,7 +142,8 @@ export default function Database() {
 
   const fetchStats = async () => {
     try {
-      const res = await fetch(`${API_BASE}/stats`);
+      let res: Response;
+      try { res = await fetch(`http://127.0.0.1:8090/api/v1/database/stats`); if (!res.ok) throw new Error(); } catch { res = await fetch(`${API_BASE}/stats`); }
       if (!res.ok) throw new Error("Failed to fetch database stats");
       const data = await res.json();
       setStats(data);
@@ -194,7 +195,9 @@ export default function Database() {
       setError(null);
     }
     try {
-      const res = await fetch(`${API_BASE}/neon/preview?table=${table}&limit=50`);
+      const path = `/neon/preview?table=${table}&limit=50`;
+      let res: Response;
+      try { res = await fetch(`http://127.0.0.1:8090/api/v1/database${path}`); if (!res.ok) throw new Error(); } catch { res = await fetch(`${API_BASE}${path}`); }
       if (!res.ok) throw new Error(`Failed to load data from ${table}`);
       const data = await res.json();
       setPreviewCache(prev => ({ ...prev, [table]: data }));

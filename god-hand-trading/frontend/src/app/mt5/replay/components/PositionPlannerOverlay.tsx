@@ -149,7 +149,10 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
           {/* Right-edge docked Long / Short / Jump Bar / RR toolbar */}
           <div
             ref={toolbarRef}
-            className="pointer-events-none absolute inset-y-0 right-0 z-20 w-[440px] overflow-hidden"
+            className={cn(
+              "pointer-events-none absolute inset-y-0 right-0 z-20",
+              isToolbarOpen ? "w-max max-w-[calc(100%-8px)] overflow-visible" : "w-[60px] overflow-hidden"
+            )}
           >
             {/* Docked trigger tab (below Target Radar & Liquidity tabs) */}
             <button
@@ -195,7 +198,7 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
                 }}
                 title="Long Position Tool (Klik pada chart untuk meletakkan posisi Buy)"
                 className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
+                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer",
                   plannerTool === "long"
                     ? "bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.5)] border border-emerald-400"
                     : "text-emerald-600 hover:bg-emerald-500/15 border border-emerald-500/30 bg-emerald-500/5 hover:border-emerald-500/50"
@@ -215,7 +218,7 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
                 }}
                 title="Short Position Tool (Klik pada chart untuk meletakkan posisi Sell)"
                 className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
+                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer",
                   plannerTool === "short"
                     ? "bg-rose-500 text-slate-950 shadow-[0_0_16px_rgba(244,63,94,0.5)] border border-rose-400"
                     : "text-rose-600 hover:bg-rose-500/15 border border-rose-500/30 bg-rose-500/5 hover:border-rose-500/50"
@@ -235,7 +238,7 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
                 }}
                 title="Jump to Bar (TradingView ) - Klik candle di chart untuk memotong & melompat ke waktu tersebut"
                 className={cn(
-                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
+                  "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap shrink-0 transition-all cursor-pointer",
                   isCutMode
                     ? "bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.6)] border border-amber-400 animate-pulse"
                     : "text-amber-600 hover:bg-amber-500/15 border border-amber-500/30 bg-amber-500/5 hover:border-amber-500/50"
@@ -292,7 +295,7 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
                       setPlannerTool("none");
                     }}
                     title="Hapus Position Tool"
-                    className="flex items-center justify-center rounded-lg px-1.5 py-1 text-[10px] font-bold text-rose-500 hover:bg-rose-500/15 hover:text-rose-600 transition-all cursor-pointer"
+                    className="flex items-center justify-center rounded-lg px-1.5 py-1 text-[10px] font-bold whitespace-nowrap shrink-0 text-rose-500 hover:bg-rose-500/15 hover:text-rose-600 transition-all cursor-pointer"
                   >
                     Clear
                   </button>

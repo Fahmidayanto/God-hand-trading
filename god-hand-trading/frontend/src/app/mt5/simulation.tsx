@@ -83,14 +83,26 @@ export {
 
 // ── API helper ───────────────────────────────────────────────────────────────
 
+const RUST_API_URL = "http://127.0.0.1:8090/api/v1";
+
+async function fetchRustFirst(path: string, fallbackBase: string): Promise<Response> {
+  try {
+    const res = await fetch(`${RUST_API_URL}${path}`);
+    if (res.ok) return res;
+  } catch {
+    // Fallback to FastAPI when :8090 is offline.
+  }
+  return fetch(`${fallbackBase}${path}`);
+}
+
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
   yearTo: number, monthTo: number,
   timeframe: string,
   symbol: string = "XAUUSD"
 ): Promise<ReplayData> {
-  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
-  const res = await fetch(url);
+  const path = `/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
+  const res = await fetchRustFirst(path, BASE_URL);
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   return res.json();
 }
@@ -255,7 +267,7 @@ export default function SimulationOfDead() {
       symbol,
     });
 
-    fetch(`${BASE_URL}/trading/pattern-candles?${params.toString()}`)
+    fetchRustFirst(`/trading/pattern-candles?${params.toString()}`, BASE_URL)
       .then(res => (res.ok ? res.json() : Promise.reject(res.status)))
       .then(data => {
         if (cancelled) return;
@@ -411,7 +423,8 @@ export default function SimulationOfDead() {
     }
 
     // Clear backend replay cache and delete simulation decisions for the selected year range when stop is clicked
-    fetch(`${BASE_URL}/trading/replay/clear-cache?year_from=${yearFrom}&year_to=${yearTo}&symbol=${encodeURIComponent(symbol)}`, { method: "POST" })
+    fetch(`${RUST_API_URL}/trading/replay/clear-cache?year_from=${yearFrom}&year_to=${yearTo}&symbol=${encodeURIComponent(symbol)}`, { method: "POST" })
+      .catch(() => fetch(`${BASE_URL}/trading/replay/clear-cache?year_from=${yearFrom}&year_to=${yearTo}&symbol=${encodeURIComponent(symbol)}`, { method: "POST" }))
       .catch(err => console.error("Failed to clear replay cache:", err));
 
     if (replayData) {
@@ -580,7 +593,7 @@ export default function SimulationOfDead() {
   useEffect(() => {
     const loadMonths = async () => {
       try {
-        const res = await fetch(`${BASE_URL}/trading/replay/months?symbol=${encodeURIComponent(symbol)}`);
+        const res = await fetchRustFirst(`/trading/replay/months?symbol=${encodeURIComponent(symbol)}`, BASE_URL);
         if (res.ok) {
           const data = await res.json();
           setDbMonths(data);
@@ -621,7 +634,7 @@ export default function SimulationOfDead() {
   useEffect(() => {
     const loadMonthlyPNL = async () => {
       try {
-        const response = await fetch(`${BASE_URL}/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`);
+        const response = await fetchRustFirst(`/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`, BASE_URL);
         if (response.ok) {
           const res = await response.json();
           setMonthlyPNL(res.data && Array.isArray(res.data) ? res.data : []);
@@ -635,7 +648,7 @@ export default function SimulationOfDead() {
 
   // Load saved scenarios on mount
   useEffect(() => {
-    fetch(`${BASE_URL}/scenarios`)
+    fetchRustFirst(`/scenarios`, BASE_URL)
       .then(r => r.ok ? r.json() : [])
       .then(setScenarios)
       .catch(() => { });
@@ -1066,7 +1079,7 @@ export default function SimulationOfDead() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
-      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
+      const response = await fetchRustFirst(`/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`, apiUrl);
       if (response.ok) {
         const result = await response.json();
         setSelectedMonthTrades(result.data || []);

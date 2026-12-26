@@ -114,3 +114,4 @@ github/
 
 # Rust WASM build artifacts
 **/replay-wasm/target/
+**/replay-server/target/

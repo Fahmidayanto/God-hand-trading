@@ -4,7 +4,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use crate::engine::fair_value_gap::FairValueGapZone;
 use crate::types::{
     format_mt5_time, ActivePositionItem, LayerToggles, LiquidityLevelItem, LiquidityPoolItem,
-    ReplayCandle, StructureLineItem, SupplyDemandZoneItem,
+    PositionPlanner, ReplayCandle, StructureLineItem, SupplyDemandZoneItem,
 };
 
 #[derive(Debug, Clone)]
@@ -44,6 +44,8 @@ pub struct ChartRenderContext<'a> {
     pub weekly_levels: &'a [LiquidityLevelItem],
     pub session_levels: &'a [LiquidityLevelItem],
     pub positions: &'a [ActivePositionItem],
+    pub planner: Option<&'a PositionPlanner>,
+    pub contract_size: f64,
     pub viewport: &'a ChartViewport,
 }
 
@@ -51,6 +53,126 @@ const PAD_TOP: f64 = 18.0;
 const PAD_BOTTOM: f64 = 26.0;
 const PAD_LEFT: f64 = 8.0;
 const AXIS_RIGHT_W: f64 = 72.0;
+
+pub struct ChartPlotMetrics {
+    pub plot_left: f64,
+    pub plot_top: f64,
+    pub plot_w: f64,
+    pub plot_h: f64,
+    pub plot_right: f64,
+    pub bar_step: f64,
+    pub start_logical: isize,
+    pub min_p: f64,
+    pub max_p: f64,
+    pub price_span: f64,
+}
+
+impl ChartPlotMetrics {
+    pub fn price_to_y(&self, p: f64) -> f64 {
+        self.plot_top + (self.max_p - p) / self.price_span * self.plot_h
+    }
+    pub fn y_to_price(&self, y: f64) -> f64 {
+        self.max_p - ((y - self.plot_top) / self.plot_h) * self.price_span
+    }
+    pub fn idx_to_x(&self, abs_idx: usize) -> f64 {
+        let rel = (abs_idx as isize) - self.start_logical;
+        self.plot_left + (rel as f64) * self.bar_step + self.bar_step * 0.5
+    }
+}
+
+pub fn compute_plot_metrics(
+    css_w: f64,
+    css_h: f64,
+    candles: &[ReplayCandle],
+    playhead_idx: usize,
+    viewport: &ChartViewport,
+    toggles: &LayerToggles,
+    positions: &[ActivePositionItem],
+    planner: Option<&PositionPlanner>,
+) -> Option<ChartPlotMetrics> {
+    if candles.is_empty() {
+        return None;
+    }
+    let plot_left = PAD_LEFT;
+    let plot_top = PAD_TOP;
+    let plot_w = (css_w - PAD_LEFT - AXIS_RIGHT_W).max(100.0);
+    let plot_h = (css_h - PAD_TOP - PAD_BOTTOM).max(100.0);
+    let plot_right = plot_left + plot_w;
+    let playhead = playhead_idx.min(candles.len() - 1);
+    let vis_count = viewport.visible_bars.clamp(20, 600);
+    let bar_step = plot_w / (vis_count as f64);
+    let end_logical = (playhead as isize + 1 + viewport.right_offset_bars).max(1);
+    let start_logical = end_logical - (vis_count as isize);
+    let vis_start = start_logical.max(0) as usize;
+    let vis_end = (playhead + 1).min(end_logical.max(0) as usize).min(candles.len());
+    if vis_start >= vis_end {
+        return None;
+    }
+    let slice = &candles[vis_start..vis_end];
+    let mut min_p = f64::INFINITY;
+    let mut max_p = f64::NEG_INFINITY;
+    for c in slice {
+        if c.low < min_p { min_p = c.low; }
+        if c.high > max_p { max_p = c.high; }
+    }
+    if toggles.trades_overlay {
+        let min_t = slice[0].time;
+        let max_t = slice[slice.len() - 1].time;
+        for pos in positions {
+            if pos.is_rejected || pos.entry_time > max_t { continue; }
+            if pos.exit_time.is_some_and(|et| et < min_t) { continue; }
+            min_p = min_p.min(pos.entry_price);
+            max_p = max_p.max(pos.entry_price);
+            if let Some(s) = pos.sl { min_p = min_p.min(s); max_p = max_p.max(s); }
+            if let Some(tp) = pos.tp { min_p = min_p.min(tp); max_p = max_p.max(tp); }
+        }
+    }
+    if let Some(pl) = planner {
+        min_p = min_p.min(pl.entry_price).min(pl.sl_price).min(pl.tp_price);
+        max_p = max_p.max(pl.entry_price).max(pl.sl_price).max(pl.tp_price);
+    }
+    if !min_p.is_finite() || !max_p.is_finite() || max_p <= min_p {
+        min_p = slice[0].low - 1.0;
+        max_p = slice[0].high + 1.0;
+    }
+    let pad_p = (max_p - min_p) * 0.08;
+    min_p -= pad_p;
+    max_p += pad_p;
+    let price_span = (max_p - min_p).max(1e-6);
+    Some(ChartPlotMetrics {
+        plot_left, plot_top, plot_w, plot_h, plot_right,
+        bar_step, start_logical, min_p, max_p, price_span,
+    })
+}
+
+/// Returns Some("entry" | "sl" | "tp") if cursor is within 9px of a Position Planner line.
+pub fn hit_test_planner_line(
+    metrics: &ChartPlotMetrics,
+    candles_len: usize,
+    pl: &PositionPlanner,
+    cx: f64,
+    cy: f64,
+) -> Option<&'static str> {
+    if candles_len == 0 {
+        return None;
+    }
+    let x1 = metrics.idx_to_x(pl.start_idx.min(candles_len - 1));
+    let x2 = metrics.idx_to_x((pl.start_idx + pl.duration_bars).min(candles_len + 20));
+    let rx = x1.max(metrics.plot_left);
+    let rw = (x2.min(metrics.plot_right) - rx).max(28.0);
+    if cx < rx - 10.0 || cx > rx + rw + 10.0 {
+        return None;
+    }
+    let threshold = 9.0;
+    let d_tp = (cy - metrics.price_to_y(pl.tp_price)).abs();
+    let d_sl = (cy - metrics.price_to_y(pl.sl_price)).abs();
+    let d_en = (cy - metrics.price_to_y(pl.entry_price)).abs();
+    let best = [("tp", d_tp), ("sl", d_sl), ("entry", d_en)]
+        .into_iter()
+        .filter(|(_, d)| *d <= threshold)
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    best.map(|(k, _)| k)
+}
 
 fn set_fill(ctx: &CanvasRenderingContext2d, color: &str) {
     ctx.set_fill_style_str(color);
@@ -106,8 +228,8 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
 
     ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0).ok();
 
-    // Background
-    set_fill(&ctx, "#0b1120");
+    // Background (Light Sapphire Platinum matching replay.tsx)
+    set_fill(&ctx, "#ffffff");
     ctx.fill_rect(0.0, 0.0, css_w, css_h);
 
     let plot_left = PAD_LEFT;
@@ -118,9 +240,9 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
     let plot_bottom = plot_top + plot_h;
 
     if input.candles.is_empty() {
-        set_fill(&ctx, "#94a3b8");
+        set_fill(&ctx, "#64748b");
         ctx.set_font("13px ui-monospace, SFMono-Regular, Menlo, monospace");
-        let _ = ctx.fill_text("No candle data loaded. Select range & click Load Replay.", plot_left + 16.0, plot_top + 40.0);
+        let _ = ctx.fill_text("Pilih rentang tanggal dan klik Load untuk memulai replay.", plot_left + 16.0, plot_top + 40.0);
         return;
     }
 
@@ -173,6 +295,10 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
             }
         }
     }
+    if let Some(pl) = input.planner {
+        min_p = min_p.min(pl.entry_price).min(pl.sl_price).min(pl.tp_price);
+        max_p = max_p.max(pl.entry_price).max(pl.sl_price).max(pl.tp_price);
+    }
     if !min_p.is_finite() || !max_p.is_finite() || max_p <= min_p {
         min_p = slice[0].low - 1.0;
         max_p = slice[0].high + 1.0;
@@ -188,11 +314,11 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
         plot_left + (rel as f64) * bar_step + bar_step * 0.5
     };
 
-    // Grid lines
-    set_stroke(&ctx, "rgba(148, 163, 184, 0.10)");
+    // Grid lines (crisp light slate matching TradingView / lightweight-charts)
+    set_stroke(&ctx, "rgba(148, 163, 184, 0.22)");
     ctx.set_line_width(1.0);
     set_dash(&ctx, &[]);
-    let grid_rows = 6usize;
+    let grid_rows = 7usize;
     ctx.set_font("10px ui-monospace, SFMono-Regular, Menlo, monospace");
     for r in 0..=grid_rows {
         let ratio = (r as f64) / (grid_rows as f64);
@@ -203,7 +329,7 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
         ctx.stroke();
 
         let p_val = max_p - ratio * price_span;
-        set_fill(&ctx, "#94a3b8");
+        set_fill(&ctx, "#475569");
         let _ = ctx.fill_text(&format!("{:.*}", input.price_decimals, p_val), plot_right + 6.0, y + 3.0);
     }
 
@@ -453,10 +579,69 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
         set_dash(&ctx, &[]);
     }
 
+    // 7b. Interactive Position Planner (Long/Short Risk/Reward box)
+    if let Some(pl) = input.planner {
+        let x1 = idx_to_x(pl.start_idx.min(input.candles.len() - 1));
+        let x2 = idx_to_x((pl.start_idx + pl.duration_bars).min(input.candles.len() + 20));
+        let rx = x1.max(plot_left);
+        let rw = (x2.min(plot_right) - rx).max(28.0);
+        let y_entry = price_to_y(pl.entry_price);
+        let y_tp = price_to_y(pl.tp_price);
+        let y_sl = price_to_y(pl.sl_price);
+
+        // TP zone
+        set_fill(&ctx, "rgba(16, 185, 129, 0.22)");
+        ctx.fill_rect(rx, y_entry.min(y_tp), rw, (y_tp - y_entry).abs().max(2.0));
+        set_stroke(&ctx, "#10b981");
+        ctx.set_line_width(1.2);
+        ctx.stroke_rect(rx, y_entry.min(y_tp), rw, (y_tp - y_entry).abs().max(2.0));
+
+        // SL zone
+        set_fill(&ctx, "rgba(239, 68, 68, 0.22)");
+        ctx.fill_rect(rx, y_entry.min(y_sl), rw, (y_sl - y_entry).abs().max(2.0));
+        set_stroke(&ctx, "#ef4444");
+        ctx.stroke_rect(rx, y_entry.min(y_sl), rw, (y_sl - y_entry).abs().max(2.0));
+
+        // Entry dashed line (crisp dark slate on light canvas)
+        set_stroke(&ctx, "#0f172a");
+        ctx.set_line_width(1.6);
+        set_dash(&ctx, &[4.0, 3.0]);
+        ctx.begin_path();
+        ctx.move_to(rx, y_entry);
+        ctx.line_to(rx + rw, y_entry);
+        ctx.stroke();
+        set_dash(&ctx, &[]);
+
+        // Draggable handle knobs for TP / Entry / SL
+        let draw_handle = |hy: f64, fill: &str| {
+            ctx.begin_path();
+            let _ = ctx.arc(rx + rw, hy, 5.0, 0.0, std::f64::consts::TAU);
+            set_fill(&ctx, fill);
+            ctx.fill();
+            set_stroke(&ctx, "#ffffff");
+            ctx.set_line_width(1.5);
+            ctx.stroke();
+        };
+        draw_handle(y_tp, "#10b981");
+        draw_handle(y_entry, "#0f172a");
+        draw_handle(y_sl, "#ef4444");
+
+        let lbl = format!(
+            "{} | R:R 1:{:.2} | Risk ${:.2} | Reward ${:.2} (drag handles)",
+            if pl.is_long { "LONG" } else { "SHORT" },
+            pl.risk_reward_ratio(),
+            pl.risk_usd(input.contract_size),
+            pl.reward_usd(input.contract_size)
+        );
+        set_fill(&ctx, "#0f172a");
+        ctx.set_font("bold 11px ui-monospace, SFMono-Regular, Menlo, monospace");
+        let _ = ctx.fill_text(&lbl, rx + 6.0, y_entry - 6.0);
+    }
+
     // Playhead current price line
     let cur = &input.candles[playhead];
     let y_cur = price_to_y(cur.close);
-    set_stroke(&ctx, "rgba(226, 232, 240, 0.45)");
+    set_stroke(&ctx, "rgba(15, 23, 42, 0.45)");
     ctx.set_line_width(1.0);
     set_dash(&ctx, &[4.0, 4.0]);
     ctx.begin_path();
@@ -474,7 +659,7 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
     let _ = ctx.fill_text(&format!("{:.*}", input.price_decimals, cur.close), plot_right + 6.0, y_cur + 4.0);
 
     // Axis borders
-    set_stroke(&ctx, "rgba(148, 163, 184, 0.25)");
+    set_stroke(&ctx, "rgba(148, 163, 184, 0.45)");
     ctx.set_line_width(1.0);
     ctx.begin_path();
     ctx.move_to(plot_right, plot_top);
@@ -483,8 +668,8 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
     ctx.stroke();
 
     // Time axis labels
-    let label_step = (vis_count / 6).max(1);
-    set_fill(&ctx, "#94a3b8");
+    let label_step = (vis_count / 7).max(1);
+    set_fill(&ctx, "#475569");
     let mut i = vis_start;
     while i < vis_end {
         let x = idx_to_x(i);
@@ -534,7 +719,7 @@ pub fn render_chart(canvas: &HtmlCanvasElement, input: &ChartRenderContext<'_>) 
         playhead + 1,
         input.candles.len()
     );
-    set_fill(&ctx, "#cbd5e1");
-    ctx.set_font("11px ui-monospace, SFMono-Regular, Menlo, monospace");
+    set_fill(&ctx, "#0f172a");
+    ctx.set_font("bold 11px ui-monospace, SFMono-Regular, Menlo, monospace");
     let _ = ctx.fill_text(&hud_text, plot_left + 8.0, 13.0);
 }

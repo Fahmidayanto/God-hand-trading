@@ -338,6 +338,36 @@ impl Default for LayerToggles {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PositionPlanner {
+    pub is_long: bool,
+    pub entry_price: f64,
+    pub sl_price: f64,
+    pub tp_price: f64,
+    pub lot_size: f64,
+    pub start_idx: usize,
+    pub duration_bars: usize,
+}
+
+impl PositionPlanner {
+    pub fn risk_distance(&self) -> f64 {
+        (self.entry_price - self.sl_price).abs()
+    }
+    pub fn reward_distance(&self) -> f64 {
+        (self.tp_price - self.entry_price).abs()
+    }
+    pub fn risk_reward_ratio(&self) -> f64 {
+        let r = self.risk_distance();
+        if r > 0.0 { self.reward_distance() / r } else { 0.0 }
+    }
+    pub fn risk_usd(&self, contract_size: f64) -> f64 {
+        self.risk_distance() * self.lot_size * contract_size
+    }
+    pub fn reward_usd(&self, contract_size: f64) -> f64 {
+        self.reward_distance() * self.lot_size * contract_size
+    }
+}
+
 pub const INITIAL_BALANCE: f64 = 1000.0;
 
 pub fn get_timestamp_seconds(ts: i64) -> i64 {

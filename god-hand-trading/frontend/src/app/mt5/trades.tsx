@@ -23,6 +23,18 @@ import {
   type StructureLineItem,
 } from "@/components/valuecell/charts/structure-lines-primitive";
 import MT5Footer from "./components/MT5Footer";
+
+const RUST_API_URL = "http://127.0.0.1:8090/api/v1";
+
+async function fetchRustFirst(path: string, fallbackBase: string): Promise<Response> {
+  try {
+    const res = await fetch(`${RUST_API_URL}${path}`);
+    if (res.ok) return res;
+  } catch {
+    // Fallback to FastAPI when rust-replay-server (:8090) is not running.
+  }
+  return fetch(`${fallbackBase}${path}`);
+}
 import ChartToolbar from "./components/ChartToolbar";
 import InstrumentSelector from "./components/InstrumentSelector";
 import { useMt5Symbol } from "./useMt5Symbol";
@@ -169,7 +181,7 @@ export default function TradesPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
+      const response = await fetchRustFirst(`/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`, apiUrl);
       if (response.ok) {
         const result = await response.json();
         setSelectedMonthTrades(result.data || EMPTY_MONTH_TRADES);
@@ -184,7 +196,7 @@ export default function TradesPage() {
   const loadMonthlyPNL = useCallback(async () => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`);
+      const response = await fetchRustFirst(`/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`, apiUrl);
       if (response.ok) {
         const res = await response.json();
         const rows = res.data && Array.isArray(res.data) ? res.data : EMPTY_MONTHLY_PNL;
@@ -490,8 +502,9 @@ export default function TradesPage() {
     const loadAvailableChartYears = async () => {
       try {
         const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
-        const response = await fetch(
-          `${apiUrl}/trading/replay/months?symbol=${encodeURIComponent(symbol)}`
+        const response = await fetchRustFirst(
+          `/trading/replay/months?symbol=${encodeURIComponent(symbol)}`,
+          apiUrl
         );
         if (!response.ok || cancelled) return;
         const rows: Array<{ year: number; month: number }> = await response.json();
@@ -591,12 +604,12 @@ export default function TradesPage() {
       const mode = loadMode || dataMode;
       const fromDate = mode === 'full' ? '2020-01-01' : chartFromDate;
 
-      const chartUrl = timeframe === "M1"
-        ? `${apiUrl}/trading/chart/data?symbol=${encodeURIComponent(symbol)}&timeframe=M1&count=6000`
-        : `${apiUrl}/trading/chart/backtest-data?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&from_date=${fromDate}&mode=${mode}`;
-      console.log('ðŸ”„ Fetching chart data:', { mode, fromDate, url: chartUrl });
+      const chartPath = timeframe === "M1"
+        ? `/trading/chart/data?symbol=${encodeURIComponent(symbol)}&timeframe=M1&count=6000`
+        : `/trading/chart/backtest-data?symbol=${encodeURIComponent(symbol)}&timeframe=${timeframe}&from_date=${fromDate}&mode=${mode}`;
+      console.log('ðŸ”„ Fetching chart data:', { mode, fromDate, path: chartPath });
 
-      const response = await fetch(chartUrl);
+      const response = await fetchRustFirst(chartPath, apiUrl);
 
       console.log('Chart API response status:', response.status, response.ok);
 
@@ -774,9 +787,9 @@ export default function TradesPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/backtest-data-stream?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
+      const chartPath = `/trading/chart/backtest-data-stream?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&from_date=2020-01-01&mode=full`;
 
-      const response = await fetch(chartUrl);
+      const response = await fetchRustFirst(chartPath, apiUrl);
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
       const reader = response.body!.getReader();
@@ -921,10 +934,10 @@ export default function TradesPage() {
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const chartUrl = `${apiUrl}/trading/chart/backtest-data?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&center_date=${centerDate}`;
+      const chartPath = `/trading/chart/backtest-data?symbol=${encodeURIComponent(symbol)}&timeframe=${activeTimeframe}&center_date=${centerDate}`;
 
-      console.log('ðŸ”„ Fetching windowed data:', chartUrl);
-      const response = await fetch(chartUrl);
+      console.log('ðŸ”„ Fetching windowed data:', chartPath);
+      const response = await fetchRustFirst(chartPath, apiUrl);
 
       if (response.ok) {
         const data = await response.json();
@@ -1482,8 +1495,9 @@ export default function TradesPage() {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
 
 
-      const response = await fetch(
-        `${apiUrl}/trading/trades/history?days=30&symbol=${encodeURIComponent(symbol)}`
+      const response = await fetchRustFirst(
+        `/trading/trades/history?days=30&symbol=${encodeURIComponent(symbol)}`,
+        apiUrl
       );
 
 

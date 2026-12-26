@@ -150,14 +150,22 @@ export { computeStructureLinesForPlayhead } from "./replay/engine/structureLines
 
 // â”€â”€ API helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+const RUST_REPLAY_BASE_URL = "http://127.0.0.1:8090/api/v1";
+
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
   yearTo: number, monthTo: number,
   timeframe: string,
   symbol: string = "XAUUSD"
 ): Promise<ReplayData> {
-  const url = `${BASE_URL}/trading/replay?year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
-  const res = await fetch(url);
+  const qs = `year_from=${yearFrom}&month_from=${monthFrom}&year_to=${yearTo}&month_to=${monthTo}&timeframe=${timeframe}&symbol=${encodeURIComponent(symbol)}`;
+  try {
+    const rustRes = await fetch(`${RUST_REPLAY_BASE_URL}/trading/replay?${qs}`);
+    if (rustRes.ok) return rustRes.json();
+  } catch {
+    // Fallback to FastAPI backend when rust-replay-server (:8090) is not running.
+  }
+  const res = await fetch(`${BASE_URL}/trading/replay?${qs}`);
   if (!res.ok) throw new Error(`API error ${res.status}: ${await res.text()}`);
   return res.json();
 }
@@ -682,7 +690,10 @@ export default function ReplayTrades() {
   const [dragMode, setDragMode] = useState<"none" | "tp" | "sl" | "entry" | "width" | "move">("none");
   const dragModeRef = useRef<"none" | "tp" | "sl" | "entry" | "width" | "move">("none");
   const [hoveredDragTarget, setHoveredDragTarget] = useState<"none" | "tp" | "sl" | "entry" | "width" | "move">("none");
+  const hoveredDragTargetRef = useRef<"none" | "tp" | "sl" | "entry" | "width" | "move">("none");
   const [dragMousePos, setDragMousePos] = useState<{ x: number; y: number } | null>(null);
+  const dragRafRef = useRef<number | null>(null);
+  const pendingDragRef = useRef<{ x: number; y: number } | null>(null);
 
   const dragStartRef = useRef<{
     mouseX: number;
@@ -863,68 +874,76 @@ export default function ReplayTrades() {
     if (!activePlannerRef.current || !candleSeriesRef.current || !chartContainerRef.current) return;
 
     if (dragModeRef.current !== "none") {
-      setDragMousePos({ x: mouseX, y: mouseY });
+      pendingDragRef.current = { x: mouseX, y: mouseY };
+      if (dragRafRef.current !== null) return;
+      dragRafRef.current = requestAnimationFrame(() => {
+        dragRafRef.current = null;
+        const pending = pendingDragRef.current;
+        if (!pending || !activePlannerRef.current || !candleSeriesRef.current) return;
+        const { x: mx, y: my } = pending;
+        setDragMousePos({ x: mx, y: my });
 
-      if (dragModeRef.current === "width" && dragStartRef.current) {
-        const currentStart = dragStartRef.current;
-        const tsOptions = chartRef.current?.timeScale().options() as any;
-        const barSpacing = tsOptions?.barSpacing || 6;
-        const secondsPerBar = activeTimeframe === "W1" || activeTimeframe === "Week" ? 604800 : activeTimeframe === "D1" || activeTimeframe === "Day" ? 86400 : activeTimeframe === "H4" ? 14400 : activeTimeframe === "H1" ? 3600 : activeTimeframe === "M30" ? 1800 : 900;
+        if (dragModeRef.current === "width" && dragStartRef.current) {
+          const currentStart = dragStartRef.current;
+          const tsOptions = chartRef.current?.timeScale().options() as any;
+          const barSpacing = tsOptions?.barSpacing || 6;
+          const secondsPerBar = activeTimeframe === "W1" || activeTimeframe === "Week" ? 604800 : activeTimeframe === "D1" || activeTimeframe === "Day" ? 86400 : activeTimeframe === "H4" ? 14400 : activeTimeframe === "H1" ? 3600 : activeTimeframe === "M30" ? 1800 : 900;
 
-        const pixelDeltaX = mouseX - currentStart.mouseX;
-        const barsDelta = Math.round(pixelDeltaX / barSpacing);
-        const newDurationBars = Math.max(2, currentStart.durationBars + barsDelta);
-        const newExitTime = currentStart.entryTime + newDurationBars * secondsPerBar;
+          const pixelDeltaX = mx - currentStart.mouseX;
+          const barsDelta = Math.round(pixelDeltaX / barSpacing);
+          const newDurationBars = Math.max(2, currentStart.durationBars + barsDelta);
+          const newExitTime = currentStart.entryTime + newDurationBars * secondsPerBar;
 
-        setActivePlanner((prev) => (prev ? { ...prev, exitTime: newExitTime, durationBars: newDurationBars } : null));
-        return;
-      }
+          setActivePlanner((prev) => (prev ? { ...prev, exitTime: newExitTime, durationBars: newDurationBars } : null));
+          return;
+        }
 
-      if (dragModeRef.current === "move" && dragStartRef.current) {
-        const price = candleSeriesRef.current.coordinateToPrice(mouseY);
-        const currentStart = dragStartRef.current;
+        if (dragModeRef.current === "move" && dragStartRef.current) {
+          const price = candleSeriesRef.current.coordinateToPrice(my);
+          const currentStart = dragStartRef.current;
 
-        const initialEntryPrice = currentStart.entryPrice;
-        const slOffset = currentStart.slPrice - initialEntryPrice;
-        const tpOffset = currentStart.tpPrice - initialEntryPrice;
+          const initialEntryPrice = currentStart.entryPrice;
+          const slOffset = currentStart.slPrice - initialEntryPrice;
+          const tpOffset = currentStart.tpPrice - initialEntryPrice;
 
-        const newEntryPrice = price !== null ? price : initialEntryPrice;
-        const newSlPrice = newEntryPrice + slOffset;
-        const newTpPrice = newEntryPrice + tpOffset;
+          const newEntryPrice = price !== null ? price : initialEntryPrice;
+          const newSlPrice = newEntryPrice + slOffset;
+          const newTpPrice = newEntryPrice + tpOffset;
 
-        const tsOptions = chartRef.current?.timeScale().options() as any;
-        const barSpacing = tsOptions?.barSpacing || 6;
-        const secondsPerBar = activeTimeframe === "W1" || activeTimeframe === "Week" ? 604800 : activeTimeframe === "D1" || activeTimeframe === "Day" ? 86400 : activeTimeframe === "H4" ? 14400 : activeTimeframe === "H1" ? 3600 : activeTimeframe === "M30" ? 1800 : 900;
+          const tsOptions = chartRef.current?.timeScale().options() as any;
+          const barSpacing = tsOptions?.barSpacing || 6;
+          const secondsPerBar = activeTimeframe === "W1" || activeTimeframe === "Week" ? 604800 : activeTimeframe === "D1" || activeTimeframe === "Day" ? 86400 : activeTimeframe === "H4" ? 14400 : activeTimeframe === "H1" ? 3600 : activeTimeframe === "M30" ? 1800 : 900;
 
-        const pixelDeltaX = mouseX - currentStart.mouseX;
-        const barsDelta = Math.round(pixelDeltaX / barSpacing);
-        const timeDelta = barsDelta * secondsPerBar;
+          const pixelDeltaX = mx - currentStart.mouseX;
+          const barsDelta = Math.round(pixelDeltaX / barSpacing);
+          const timeDelta = barsDelta * secondsPerBar;
 
-        const newEntryTime = Math.max(0, currentStart.entryTime + timeDelta);
-        const newExitTime = Math.max(newEntryTime + secondsPerBar, currentStart.exitTime + timeDelta);
+          const newEntryTime = Math.max(0, currentStart.entryTime + timeDelta);
+          const newExitTime = Math.max(newEntryTime + secondsPerBar, currentStart.exitTime + timeDelta);
 
-        setActivePlanner((prev) => {
-          if (!prev) return null;
-          return {
-            ...prev,
-            entryPrice: newEntryPrice,
-            slPrice: newSlPrice,
-            tpPrice: newTpPrice,
-            entryTime: newEntryTime,
-            exitTime: newExitTime,
-          };
-        });
-        return;
-      }
+          setActivePlanner((prev) => {
+            if (!prev) return null;
+            return {
+              ...prev,
+              entryPrice: newEntryPrice,
+              slPrice: newSlPrice,
+              tpPrice: newTpPrice,
+              entryTime: newEntryTime,
+              exitTime: newExitTime,
+            };
+          });
+          return;
+        }
 
-      const price = candleSeriesRef.current.coordinateToPrice(mouseY);
-      if (price === null) return;
+        const price = candleSeriesRef.current.coordinateToPrice(my);
+        if (price === null) return;
 
-      if (dragModeRef.current === "tp") {
-        updatePlannerTPPrice(price);
-      } else if (dragModeRef.current === "sl") {
-        updatePlannerSLPrice(price);
-      }
+        if (dragModeRef.current === "tp") {
+          updatePlannerTPPrice(price);
+        } else if (dragModeRef.current === "sl") {
+          updatePlannerSLPrice(price);
+        }
+      });
       return;
     }
 
@@ -940,25 +959,29 @@ export default function ReplayTrades() {
     const minX = Math.min(entryX ?? -9999, exitX ?? -9999);
     const maxX = Math.max(entryX ?? 9999, exitX ?? 9999);
 
+    let nextHover: "none" | "tp" | "sl" | "entry" | "width" | "move" = "none";
     if (exitX !== null && Math.abs(mouseX - exitX) <= 14 && mouseY >= minY - 10 && mouseY <= maxY + 10) {
-      setHoveredDragTarget("width");
-      setDragMousePos({ x: mouseX, y: mouseY });
+      nextHover = "width";
     } else if (tpY !== null && Math.abs(mouseY - tpY) <= 14) {
-      setHoveredDragTarget("tp");
-      setDragMousePos({ x: mouseX, y: mouseY });
+      nextHover = "tp";
     } else if (slY !== null && Math.abs(mouseY - slY) <= 14) {
-      setHoveredDragTarget("sl");
-      setDragMousePos({ x: mouseX, y: mouseY });
+      nextHover = "sl";
     } else if (minX !== -9999 && maxX !== 9999 && mouseX >= minX - 12 && mouseX <= maxX + 12 && mouseY >= minY - 10 && mouseY <= maxY + 10) {
-      setHoveredDragTarget("move");
-      setDragMousePos({ x: mouseX, y: mouseY });
-    } else {
-      if (hoveredDragTarget !== "none") setHoveredDragTarget("none");
-      if (dragMousePos !== null) setDragMousePos(null);
+      nextHover = "move";
+    }
+
+    if (nextHover !== hoveredDragTargetRef.current) {
+      hoveredDragTargetRef.current = nextHover;
+      setHoveredDragTarget(nextHover);
+      setDragMousePos(nextHover === "none" ? null : { x: mouseX, y: mouseY });
     }
   };
 
   const handleChartMouseUp = () => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
     if (dragModeRef.current !== "none") {
       dragModeRef.current = "none";
       setDragMode("none");

@@ -114,7 +114,9 @@ export default function PerformancePage() {
     
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
+      const path = `/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`;
+      let response: Response;
+      try { response = await fetch(`http://127.0.0.1:8090/api/v1${path}`); if (!response.ok) throw new Error(); } catch { response = await fetch(`${apiUrl}${path}`); }
       if (response.ok) {
         const result = await response.json();
         setSelectedMonthTrades(result.data || []);
@@ -144,7 +146,9 @@ export default function PerformancePage() {
   const loadAvailableYears = async () => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
-      const response = await fetch(`${apiUrl}/performance/backtest/available-years?symbol=${encodeURIComponent(symbol)}`);
+      const path = `/performance/backtest/available-years?symbol=${encodeURIComponent(symbol)}`;
+      let response: Response;
+      try { response = await fetch(`http://127.0.0.1:8090/api/v1${path}`); if (!response.ok) throw new Error(); } catch { response = await fetch(`${apiUrl}${path}`); }
       if (response.ok) {
         const data = await response.json();
         setAvailableYears(data.years || []);
@@ -164,10 +168,10 @@ export default function PerformancePage() {
       if (selectedMonth) params.append('month', selectedMonth.toString());
       const queryString = params.toString() ? '?' + params.toString() : '';
 
-      // Summary metrics from Backtest_Summary CSVs (real drawdown / profit factor)
-      const summaryResponse = await fetch(
-        `${apiUrl}/performance/backtest/summary${queryString}`
-      );
+      // Summary metrics (Rust :8090 first, fallback FastAPI)
+      const summaryPath = `/performance/backtest/summary${queryString}`;
+      let summaryResponse: Response;
+      try { summaryResponse = await fetch(`http://127.0.0.1:8090/api/v1${summaryPath}`); if (!summaryResponse.ok) throw new Error(); } catch { summaryResponse = await fetch(`${apiUrl}${summaryPath}`); }
       if (summaryResponse.ok) {
         const s = await summaryResponse.json();
         setSummary({
@@ -177,9 +181,9 @@ export default function PerformancePage() {
         });
       }
 
-      const monthlyPNLResponse = await fetch(
-        `${apiUrl}/performance/monthly-pnl${queryString}`
-      );
+      const pnlPath = `/performance/monthly-pnl${queryString}`;
+      let monthlyPNLResponse: Response;
+      try { monthlyPNLResponse = await fetch(`http://127.0.0.1:8090/api/v1${pnlPath}`); if (!monthlyPNLResponse.ok) throw new Error(); } catch { monthlyPNLResponse = await fetch(`${apiUrl}${pnlPath}`); }
       if (monthlyPNLResponse.ok) {
         const res = await monthlyPNLResponse.json();
         setMonthlyPNL(res.data && Array.isArray(res.data) ? res.data : []);
