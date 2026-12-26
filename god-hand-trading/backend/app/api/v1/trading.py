@@ -1446,6 +1446,7 @@ async def get_replay_data(
     month_to: int = Query(..., ge=1, le=12, description="End month (1-12)"),
     timeframe: str = Query("M15", description="Timeframe (M15, H1, H4)"),
     symbol: str = Query("XAUUSD", description="Trading instrument symbol (XAUUSD, EURUSD)"),
+    candles_only: bool = Query(False, description="Skip structures, trades, and available_months for auxiliary TF fetches"),
 ):
     """
     Fetch replay data for a custom date range from NeonDB/MinIO.
@@ -1515,27 +1516,32 @@ async def get_replay_data(
             (c["time"], c["open"], c["high"], c["low"], c["close"], c["volume"], c["ema200"], c["spread"])
             for c in candle_dicts
         ]
-        month_rows = candle_store.list_available_months("M15", symbol=norm_sym)
-        structure_tf = "M15" if tf_upper in ("D1", "DAY", "W1", "WEEK") else tf_upper
+        if candles_only:
+            month_rows = []
+            structures = []
+            trades = []
+        else:
+            month_rows = candle_store.list_available_months("M15", symbol=norm_sym)
+            structure_tf = "M15" if tf_upper in ("D1", "DAY", "W1", "WEEK") else tf_upper
 
-        raw_structures = candle_store.fetch_structures(norm_sym, structure_tf, ts_from, ts_to_excl)
-        structures = [
-            {
-                **s,
-                "time": _ts(s["time"]),
-                "previous_time": _ts(s["previous_time"]),
-            }
-            for s in raw_structures
-        ]
-        raw_trades = candle_store.fetch_trades(norm_sym, ts_from, ts_to_excl)
-        trades = [
-            {
-                **t,
-                "entry_time": _ts(t["entry_time"]),
-                "exit_time": _ts(t["exit_time"]),
-            }
-            for t in raw_trades
-        ]
+            raw_structures = candle_store.fetch_structures(norm_sym, structure_tf, ts_from, ts_to_excl)
+            structures = [
+                {
+                    **s,
+                    "time": _ts(s["time"]),
+                    "previous_time": _ts(s["previous_time"]),
+                }
+                for s in raw_structures
+            ]
+            raw_trades = candle_store.fetch_trades(norm_sym, ts_from, ts_to_excl)
+            trades = [
+                {
+                    **t,
+                    "entry_time": _ts(t["entry_time"]),
+                    "exit_time": _ts(t["exit_time"]),
+                }
+                for t in raw_trades
+            ]
 
         candles = [
             {

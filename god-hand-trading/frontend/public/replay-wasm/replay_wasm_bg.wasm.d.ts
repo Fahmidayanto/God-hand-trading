@@ -1,0 +1,32 @@
+/* tslint:disable */
+/* eslint-disable */
+export const memory: WebAssembly.Memory;
+export const __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
+export const __wbg_intounderlyingsink_free: (a: number, b: number) => void;
+export const __wbg_intounderlyingsource_free: (a: number, b: number) => void;
+export const intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
+export const intounderlyingbytesource_cancel: (a: number) => void;
+export const intounderlyingbytesource_pull: (a: number, b: any) => any;
+export const intounderlyingbytesource_start: (a: number, b: any) => void;
+export const intounderlyingbytesource_type: (a: number) => number;
+export const intounderlyingsink_abort: (a: number, b: any) => any;
+export const intounderlyingsink_close: (a: number) => any;
+export const intounderlyingsink_write: (a: number, b: any) => any;
+export const intounderlyingsource_cancel: (a: number) => void;
+export const intounderlyingsource_pull: (a: number, b: any) => any;
+export const mount_replay_app: (a: number, b: number, c: number, d: number, e: number, f: number) => [number, number];
+export const unmount_replay_app: () => void;
+export const wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___f64______true_: (a: number, b: number, c: number) => void;
+export const wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___js_sys_fb1bf8c26fd7359___Function_fn_wasm_bindgen_a821dad396460f0f___JsValue_____wasm_bindgen_a821dad396460f0f___sys__Undefined___js_sys_fb1bf8c26fd7359___Function_fn_wasm_bindgen_a821dad396460f0f___JsValue_____wasm_bindgen_a821dad396460f0f___sys__Undefined_______true_: (a: number, b: number, c: any, d: any) => void;
+export const wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___wasm_bindgen_a821dad396460f0f___JsValue__core_37adf5fa73ae8b92___result__Result_____wasm_bindgen_a821dad396460f0f___JsError___true_: (a: number, b: number, c: any) => [number, number];
+export const wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___wasm_bindgen_a821dad396460f0f___JsValue______true_: (a: number, b: number, c: any) => void;
+export const wasm_bindgen_a821dad396460f0f___convert__closures_____invoke___web_sys_1317a82cf2c8c337___features__gen_Event__Event______true_: (a: number, b: number, c: any) => void;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_exn_store: (a: number) => void;
+export const __externref_table_alloc: () => number;
+export const __wbindgen_externrefs: WebAssembly.Table;
+export const __wbindgen_destroy_closure: (a: number, b: number) => void;
+export const __externref_table_dealloc: (a: number) => void;
+export const __wbindgen_start: () => void;

@@ -71,6 +71,9 @@ logs/
 # Added by code-review-graph
 .code-review-graph/
 
+# Graphify local output
+graphify-out/
+
 # AI agent / skills / IDE tooling configs (local only)
 .agents/
 .claude/
@@ -108,3 +111,6 @@ scratch/
 
 # External cloned reference repositories
 github/
+
+# Rust WASM build artifacts
+**/replay-wasm/target/
