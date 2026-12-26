@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { 
   createChart, 
   type IChartApi, 
   type ISeriesApi,
   CandlestickSeries,
   LineSeries,
-  LineStyle,
 } from "lightweight-charts";
-import { BatteryCharging, Loader2, PenLine } from "lucide-react";
+import { BatteryCharging } from "lucide-react";
 import Particles from "@tsparticles/react";
 import { useRongsokanMarketStructureLines, useSessionZones, useRongsokanBacktestTrades, useRongsokanChartData, type BacktestTrade } from "@/api/mt5_agents";
 import {
@@ -22,42 +21,77 @@ import {
   StructureLinesPrimitive,
   type StructureLineItem,
 } from "@/components/valuecell/charts/structure-lines-primitive";
-import { cn } from "@/lib/utils";
 import MT5Footer from "./components/MT5Footer";
 import ChartToolbar from "./components/ChartToolbar";
 import InstrumentSelector from "./components/InstrumentSelector";
 import { useMt5Symbol } from "./useMt5Symbol";
+import type {
+  CandleCacheEntry,
+  ChartCandle,
+  ChartTimezoneState,
+  DrawLineProgressState,
+  LoadProgressState,
+  Trade,
+  TradesStats,
+} from "./trades/types";
+import {
+  AVAILABLE_MONTHS,
+  buildRongsokanStructureOverlayLines,
+  formatChartTime,
+  getCandlesPerDay,
+  getWindowStartDate,
+  processCandles,
+} from "./trades/tradesHelpers";
+import { TradesStatsGrid } from "./trades/components/TradesStatsGrid";
+import { TradesProgressModals } from "./trades/components/TradesProgressModals";
 
-interface Trade {
-  trade_id: string;
-  symbol: string;
-  type: string;
-  entry_price: number;
-  exit_price: number | null;
-  lot_size: number;
-  pnl: number;
-  status: string;
-  open_time: string;
-}
+const AVAILABLE_YEARS = ["2020", "2021", "2022", "2023", "2024", "2025", "2026"];
+const EMPTY_TRADES: Trade[] = [];
 
-type ChartCandle = {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  ema200?: number;
+const PARTICLES_OPTIONS: ComponentProps<typeof Particles>["options"] = {
+  background: { color: { value: "transparent" } },
+  fpsLimit: 60,
+  particles: {
+    number: { value: 80, density: { enable: true } },
+    color: { value: "#3b82f6" },
+    shape: { type: "circle" },
+    opacity: { value: 0.3 },
+    size: { value: { min: 1, max: 3 } },
+    links: {
+      enable: true,
+      distance: 150,
+      color: "#3b82f6",
+      opacity: 0.2,
+      width: 1,
+    },
+    move: {
+      enable: true,
+      speed: 1,
+      direction: "none",
+      outModes: { default: "out" },
+    },
+  },
+  interactivity: {
+    events: {
+      onHover: { enable: true, mode: "grab" },
+      onClick: { enable: true, mode: "push" },
+    },
+    modes: {
+      grab: { distance: 140, links: { opacity: 0.5 } },
+      push: { quantity: 4 },
+    },
+  },
 };
 
 export default function RongsokanPage() {
   const { symbol } = useMt5Symbol();
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState<TradesStats>({
     total_trades: 0,
     win_rate: 0,
     total_pnl: 0,
     open_positions: 0,
   });
-  const [trades, setTrades] = useState<Trade[]>([]);
+  const [trades, setTrades] = useState<Trade[]>(EMPTY_TRADES);
   const [activeFilter, setActiveFilter] = useState("all");
   const [showStructure, setShowStructure] = useState(true);
   const [showSessions, setShowSessions] = useState(true);
@@ -66,18 +100,8 @@ export default function RongsokanPage() {
   const [activeTimeframe, setActiveTimeframe] = useState("M15"); // Timeframe state
   const [chartCandles, setChartCandles] = useState<ChartCandle[]>([]);
   const latestProgressRef = useRef({ percent: 0, step: '', total: 0 });
-  const [loadProgress, setLoadProgress] = useState<{
-    visible: boolean;
-    percent: number;
-    step: string;
-    total: number;
-  }>({ visible: false, percent: 0, step: '', total: 0 });
-  const [drawLineProgress, setDrawLineProgress] = useState<{
-    visible: boolean;
-    percent: number;
-    current: number;
-    total: number;
-  }>({ visible: false, percent: 0, current: 0, total: 0 });
+  const [loadProgress, setLoadProgress] = useState<LoadProgressState>({ visible: false, percent: 0, step: '', total: 0 });
+  const [drawLineProgress, setDrawLineProgress] = useState<DrawLineProgressState>({ visible: false, percent: 0, current: 0, total: 0 });
   
   // Data loading mode state
   const [dataMode, setDataMode] = useState<'recent' | 'full' | 'window'>('recent');
@@ -94,30 +118,11 @@ export default function RongsokanPage() {
   const [selectedMonth, setSelectedMonth] = useState("06");
   const [isJumping, setIsJumping] = useState(false);
   
-  // Available years (2020-2026)
-  const availableYears = ["2020", "2021", "2022", "2023", "2024", "2025", "2026"];
-  
-  // Available months
-  const availableMonths = [
-    { value: "01", label: "January" },
-    { value: "02", label: "February" },
-    { value: "03", label: "March" },
-    { value: "04", label: "April" },
-    { value: "05", label: "May" },
-    { value: "06", label: "June" },
-    { value: "07", label: "July" },
-    { value: "08", label: "August" },
-    { value: "09", label: "September" },
-    { value: "10", label: "October" },
-    { value: "11", label: "November" },
-    { value: "12", label: "December" },
-  ];
-  
   // CHART TIMEZONE DEFAULT = UTC.
   // When the page first opens, UTC is always selected (per requirement).
   // The user can manually switch to 'broker' or 'local'; once switched, that
   // choice is preserved across data refreshes. UTC stays default until then.
-  const [chartTimezone, setChartTimezone] = useState<{broker_offset_hours: number, display_mode: string, candle_times_are_utc: boolean}>({
+  const [chartTimezone, setChartTimezone] = useState<ChartTimezoneState>({
     broker_offset_hours: 3,
     display_mode: 'utc', // Default to UTC on every page open
     candle_times_are_utc: true
@@ -132,41 +137,6 @@ export default function RongsokanPage() {
 
   // Track if user has manually changed timezone (don't override if true)
   const userChangedTimezone = useRef(false);
-  
-  // Helper function to format time based on timezone mode
-  // This is separate so it can be called with fresh timezone values
-  const indonesianMonths = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-  ];
-
-  const formatChartTime = (time: number, displayMode: string, brokerOffset: number): string => {
-    const date = new Date(time * 1000);
-    let day: string, month: string, year: number, hours: string, minutes: string;
-    
-    if (displayMode === 'utc') {
-      day = String(date.getUTCDate()).padStart(2, '0');
-      month = indonesianMonths[date.getUTCMonth()];
-      year = date.getUTCFullYear();
-      hours = String(date.getUTCHours()).padStart(2, '0');
-      minutes = String(date.getUTCMinutes()).padStart(2, '0');
-    } else if (displayMode === 'broker') {
-      const brokerTime = new Date((time + brokerOffset * 3600) * 1000);
-      day = String(brokerTime.getUTCDate()).padStart(2, '0');
-      month = indonesianMonths[brokerTime.getUTCMonth()];
-      year = brokerTime.getUTCFullYear();
-      hours = String(brokerTime.getUTCHours()).padStart(2, '0');
-      minutes = String(brokerTime.getUTCMinutes()).padStart(2, '0');
-    } else { // local
-      day = String(date.getDate()).padStart(2, '0');
-      month = indonesianMonths[date.getMonth()];
-      year = date.getFullYear();
-      hours = String(date.getHours()).padStart(2, '0');
-      minutes = String(date.getMinutes()).padStart(2, '0');
-    }
-    
-    return `${day} ${month} ${year} ${hours}:${minutes}`;
-  };
   
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
@@ -190,15 +160,7 @@ export default function RongsokanPage() {
   // Cache full candle data in memory for instant navigation
   // Key format: "{timeframe}" (e.g., "M15", "H1")
   // This eliminates the need to fetch from API on every month jump
-  const candleCacheRef = useRef<{
-    [key: string]: {
-      candles: ChartCandle[];
-      loadedAt: number; // timestamp when cached
-      fromDate: string; // e.g., "2020-01-01"
-      toDate: string;   // e.g., "2026-06-25"
-      totalCount: number;
-    }
-  }>({});
+  const candleCacheRef = useRef<{ [key: string]: CandleCacheEntry }>({});
   
   // Flag to track if full history has been loaded for current timeframe
   const fullHistoryLoadedRef = useRef<{[key: string]: boolean}>({});
@@ -240,17 +202,7 @@ export default function RongsokanPage() {
     dataMode === 'window' ? `${selectedYear}-${selectedMonth}-01` : undefined
   );
 
-  const processCandles = (candles: any[]): ChartCandle[] =>
-    candles.map((candle: any) => ({
-      time: candle.time as number,
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close,
-      ema200: candle.ema200,
-    }));
-
-  const updateEma200Series = (candles: ChartCandle[]) => {
+  const updateEma200Series = useCallback((candles: ChartCandle[]) => {
     if (!ema200SeriesRef.current) return;
 
     const ema200Data = candles
@@ -261,17 +213,17 @@ export default function RongsokanPage() {
       }));
 
     ema200SeriesRef.current.setData(ema200Data as any);
-  };
+  }, []);
 
-  const updateLoadedCandles = (candles: ChartCandle[], count = candles.length) => {
+  const updateLoadedCandles = useCallback((candles: ChartCandle[], count = candles.length) => {
     candlestickSeriesRef.current?.setData(candles as any);
     setChartCandles(candles);
     setCandlesCount(count);
     updateEma200Series(candles);
     sessionZonesPrimitiveRef.current?.setCandleTimes(candles.map((candle) => candle.time));
-  };
+  }, [updateEma200Series]);
 
-  const cacheFullHistory = (timeframe: string, candles: ChartCandle[]) => {
+  const cacheFullHistory = useCallback((timeframe: string, candles: ChartCandle[]) => {
     candleCacheRef.current[timeframe] = {
       candles,
       loadedAt: Date.now(),
@@ -280,9 +232,9 @@ export default function RongsokanPage() {
       totalCount: candles.length,
     };
     fullHistoryLoadedRef.current[timeframe] = true;
-  };
+  }, []);
 
-  const focusChartOnDate = (centerDate: string, delayMs = 50, candles?: ChartCandle[]) => {
+  const focusChartOnDate = useCallback((centerDate: string, delayMs = 50, candles?: ChartCandle[]) => {
     const centerTimestamp = Date.parse(`${centerDate}T00:00:00Z`) / 1000;
 
     const doScroll = () => {
@@ -307,13 +259,7 @@ export default function RongsokanPage() {
     } else {
       setTimeout(() => requestAnimationFrame(doScroll), delayMs);
     }
-  };
-
-  const getWindowStartDate = (centerDate: string) => {
-    const windowStart = new Date(`${centerDate}T00:00:00Z`);
-    windowStart.setUTCMonth(windowStart.getUTCMonth() - 3);
-    return windowStart.toISOString().split('T')[0];
-  };
+  }, []);
 
   useEffect(() => {
     console.log('ðŸ“Š Chart initialization effect triggered');
@@ -580,14 +526,7 @@ export default function RongsokanPage() {
           }
           
           // Calculate how many candles are in 5 days for the active timeframe
-          let candlesPerDay = 96; // Default to M15 (24 * 4)
-          if (activeTimeframe === "H1") {
-            candlesPerDay = 24;
-          } else if (activeTimeframe === "H4") {
-            candlesPerDay = 6;
-          } else if (activeTimeframe === "D1" || activeTimeframe === "D") {
-            candlesPerDay = 1;
-          }
+          const candlesPerDay = getCandlesPerDay(activeTimeframe);
           
           const totalCandles = candlesPerDay * 5;
           const halfCount = Math.max(15, Math.floor(totalCandles / 2)); // Minimum 15 candles
@@ -712,7 +651,7 @@ export default function RongsokanPage() {
   // }, [chartCandles]);
 
   // Load full history function with caching
-  const loadFullHistory = async () => {
+  const loadFullHistory = useCallback(async () => {
     setLoadProgress({ visible: true, percent: 0, step: 'Counting rows...', total: 0 });
 
     const cacheKey = activeTimeframe;
@@ -831,10 +770,10 @@ export default function RongsokanPage() {
     } finally {
       setLoadProgress({ visible: false, percent: 100, step: '', total: 0 });
     }
-  };
+  }, [activeTimeframe, symbol, showStructure, structureLines, updateLoadedCandles, cacheFullHistory]);
   
   // Jump to specific year/month function (refactored to use cache)
-  const jumpToDate = async (year: string, month: string) => {
+  const jumpToDate = useCallback(async (year: string, month: string) => {
     const centerDate = `${year}-${month}-01`;
     console.log('ðŸŽ¯ jumpToDate ENTER', { year, month, centerDate, cacheKey: activeTimeframe });
 
@@ -932,11 +871,11 @@ export default function RongsokanPage() {
     } finally {
       setIsJumping(false);
     }
-  };
+  }, [activeTimeframe, symbol, showStructure, structureLines, updateLoadedCandles, focusChartOnDate]);
   
   // Handle year change - jump to January of selected year
   // Handle timeframe change - keep visible center date and reset zoom/auto-scale
-  const handleTimeframeChange = (newTimeframe: string) => {
+  const handleTimeframeChange = useCallback((newTimeframe: string) => {
     if (chartRef.current) {
       const timeScale = chartRef.current.timeScale();
       const visibleRange = timeScale.getVisibleRange();
@@ -947,32 +886,33 @@ export default function RongsokanPage() {
       }
     }
     setActiveTimeframe(newTimeframe);
-  };
+  }, []);
 
-  const handleYearChange = (newYear: string) => {
+  const handleYearChange = useCallback((newYear: string) => {
     setSelectedYear(newYear);
     setSelectedMonth("01"); // Reset to January when year changes
     jumpToDate(newYear, "01");
-  };
+  }, [jumpToDate]);
 
   // Handle month change - jump to selected month of current year
-  const handleMonthChange = (newMonth: string) => {
+  const handleMonthChange = useCallback((newMonth: string) => {
     setSelectedMonth(newMonth);
     jumpToDate(selectedYear, newMonth);
-  };
+  }, [jumpToDate, selectedYear]);
 
   // Handle timezone change - extracted so it can be reused by the toolbar
-  const handleTimezoneChange = (newMode: "utc" | "broker" | "local") => {
+  const handleTimezoneChange = useCallback((newMode: "utc" | "broker" | "local") => {
+    const currentTimezone = chartTimezoneRef.current;
     console.log("ðŸ”„ TIMEZONE CHANGE TRIGGERED");
-    console.log("  Previous mode:", chartTimezone.display_mode);
+    console.log("  Previous mode:", currentTimezone.display_mode);
     console.log("  New mode:", newMode);
-    console.log("  Previous state:", chartTimezone);
+    console.log("  Previous state:", currentTimezone);
 
     // Mark that user manually changed timezone
     userChangedTimezone.current = true;
     console.log("  ðŸ”’ User changed timezone flag set to TRUE");
 
-    const newTimezone = { ...chartTimezone, display_mode: newMode };
+    const newTimezone = { ...currentTimezone, display_mode: newMode };
     console.log("  New state to set:", newTimezone);
 
     setChartTimezone(newTimezone);
@@ -1019,28 +959,36 @@ export default function RongsokanPage() {
     }
 
     console.log("ðŸ”„ TIMEZONE CHANGE HANDLER COMPLETE\n");
-  };
+  }, []);
 
   // Zoom controls
-  const handleZoomIn = () => {
+  const handleZoomIn = useCallback(() => {
     if (!chartRef.current) return;
     const ts = chartRef.current.timeScale();
     const current = ts.options().barSpacing ?? 8;
     ts.applyOptions({ barSpacing: Math.min(current * 1.2, 30) });
-  };
+  }, []);
 
-  const handleZoomOut = () => {
+  const handleZoomOut = useCallback(() => {
     if (!chartRef.current) return;
     const ts = chartRef.current.timeScale();
     const current = ts.options().barSpacing ?? 8;
     ts.applyOptions({ barSpacing: Math.max(current / 1.2, 0.01) });
-  };
+  }, []);
 
-  const handleResetZoom = () => {
+  const handleResetZoom = useCallback(() => {
     if (!chartRef.current) return;
     chartRef.current.priceScale('right').applyOptions({ autoScale: true });
     chartRef.current.timeScale().applyOptions({ barSpacing: 8 });
-  };
+  }, []);
+
+  const handleToggleStructure = useCallback(() => setShowStructure((prev) => !prev), []);
+  const handleToggleSessions = useCallback(() => setShowSessions((prev) => !prev), []);
+  const handleToggleEMA200 = useCallback(() => setShowEMA200((prev) => !prev), []);
+  const handleToggleTrades = useCallback(() => setShowTrades((prev) => !prev), []);
+  const handleRefreshChart = useCallback(() => {
+    refetchChartData();
+  }, [refetchChartData]);
 
   // Guard to prevent concurrent executions
   const overlayGuardRef = useRef(false);
@@ -1242,397 +1190,25 @@ export default function RongsokanPage() {
     // Use provided candles or fall back to state (for effect-triggered calls)
     const candlesToUse = candles ?? chartCandles;
 
-    const shouldFilterByTimeframe = activeTimeframe === "M15";
-    const filterByTimeframe = <T extends { timeframe?: string }>(items: T[] | undefined | null): T[] => {
-      if (!items) return [];
-      return shouldFilterByTimeframe ? items.filter((item) => item.timeframe === "M15") : items;
-    };
-
-    // Filter structure lines by date to only draw visible/recent lines (prevents drawing thousands of off-screen lines)
-    const fromTimestamp = Date.parse(chartFromDate) / 1000;
-    const filterByDateRange = <T extends { timestamp: number }>(items: T[] | undefined | null): T[] => {
-      if (!items) return [];
-      const threshold = fromTimestamp - 7 * 24 * 3600; // 7-day padding
-      return items.filter((item) => {
-        const t = item.timestamp > 1e10 ? Math.floor(item.timestamp / 1000) : item.timestamp;
-        return t >= threshold;
-      });
-    };
-
-    const filteredBosLines = filterByDateRange(filterByTimeframe(structureLines.bos_lines));
-    const filteredChochLines = filterByDateRange(filterByTimeframe(structureLines.choch_lines));
-    const filteredHhPoints = filterByDateRange(filterByTimeframe(structureLines.hh_points));
-    const filteredLlPoints = filterByDateRange(filterByTimeframe(structureLines.ll_points));
-
-    // Build O(1) lookup map once â€” eliminates O(n) candle scans per line (n=200k)
-    const candleTimeMap = new Map<number, ChartCandle>();
-    const candleTimeArray: number[] = [];
-    for (let i = 0; i < candlesToUse.length; i++) {
-      const c = candlesToUse[i];
-      candleTimeMap.set(c.time, c as ChartCandle);
-      candleTimeArray.push(c.time);
-    }
-    // Binary search helper: returns index of first candle with time >= target
-    const lowerBound = (target: number): number => {
-      let lo = 0, hi = candleTimeArray.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (candleTimeArray[mid] < target) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo;
-    };
-
     // Clear primitive lines
     structurePrimitiveRef.current?.setLines([]);
-    const linesToPrimitive: StructureLineItem[] = [];
-
-    const createHorizontalLine = (
-      price: number,
-      timestamp: number,
-      color: string,
-      lineWidth: number,
-      lineStyle: number,
-      label: string,
-      lineType?: 'HH' | 'LL' | 'BOS_CHOCH',
-      levelFormationTime?: number, // For BoS/CHoCH: when the broken level was first formed (seconds)
-    ) => {
-      try {
-        // Get visible time range from chart
-        const timeScale = chartRef.current!.timeScale();
-        const visibleRange = timeScale.getVisibleRange();
-        
-        // CRITICAL: Check if timestamp is in milliseconds or seconds
-        const isMilliseconds = timestamp > 10000000000;
-        const eventTimeSeconds = isMilliseconds ? Math.floor(timestamp / 1000) : timestamp;
-        
-        // Determine start and end time based on line type
-        let startTimeSeconds: number;
-        let endTimeSeconds: number;
-        
-        // Period map used to size the BoS/CHoCH fallback segment when no
-        // formation time is found in HH/LL data. Declared here so both
-        // branches (BOS_CHOCH and HH/LL) can reference it.
-        const timeframePeriods: {[key: string]: number} = {
-          'M15': 900,   // 15 minutes
-          'M30': 1800,  // 30 minutes
-          'H1': 3600,   // 1 hour
-          'H4': 14400,  // 4 hours
-          'D1': 86400,  // 1 day
-        };
-
-        // Latest actual candle time in the loaded data. We use this (not
-        // the right edge of the visible range) as the end time for HH/LL
-        // lines so they never bleed into the empty area past the last bar.
-        // `rightOffset: 5` on the chart means the visible range extends
-        // ~5 bars past the last candle, which was the previous source of
-        // the "line pokes through the last candle and keeps going" bug.
-        const lastCandleTime: number | null = candlesToUse.length > 0
-          ? candlesToUse[candlesToUse.length - 1].time
-          : null;
-        
-        if (lineType === 'BOS_CHOCH') {
-          // BoS/CHoCH: line from level formation â†’ break event
-          // startTime = when the level was first formed (from HH/LL data)
-          // endTime = the break event time
-          const timeframePeriod = timeframePeriods[activeTimeframe] ?? 900;
-          const formationFallback = Math.max(0, eventTimeSeconds - timeframePeriod);
-          startTimeSeconds = levelFormationTime ?? formationFallback;
-          endTimeSeconds = eventTimeSeconds;
-
-          // find the first candle after formation whose high/low crosses `price`
-          const dirUp = color === '#10b981';
-          const bosStart = lowerBound(startTimeSeconds + 1);
-          for (let i = bosStart; i < candleTimeArray.length; i++) {
-            const candle = candlesToUse[i];
-            if (candle.time > endTimeSeconds) break;
-            const crossed = dirUp ? candle.high > price : candle.low < price;
-            if (crossed) {
-              endTimeSeconds = candle.time;
-              break;
-            }
-          }
-        } else {
-          // HH/LL: line starts at the level's formation event and stops at
-          // the LAST ACTUAL CANDLE (not `Date.now()` and not the right
-          // edge of the visible range). This matches the comment intent of
-          // "stops at last candle" and prevents the line from bleeding into
-          // the empty area past the last bar.
-          startTimeSeconds = eventTimeSeconds;
-          endTimeSeconds = lastCandleTime ?? eventTimeSeconds;
-        }
-        
-        // Find the breaking candle for HH/LL lines â€” cap at 20 candles after formation
-        if (lineType === 'HH' || lineType === 'LL') {
-          const hhStart = lowerBound(startTimeSeconds + 1);
-          const endIdx = Math.min(hhStart + 20, candleTimeArray.length);
-          let broke = false;
-          for (let i = hhStart; i < endIdx; i++) {
-            const candle = candlesToUse[i];
-            if ((lineType === 'HH' ? candle.high > price : candle.low < price)) {
-              endTimeSeconds = candle.time;
-              broke = true;
-              break;
-            }
-          }
-          if (!broke && endIdx > hhStart) {
-            endTimeSeconds = candlesToUse[endIdx - 1].time;
-          }
-        }
-        
-        // Always start line from the actual candle OPEN time (not close time)
-        // CSV timestamp is candle CLOSE time, so we need to subtract 1 period
-        // Find which candle formed this HH/LL â€” O(1) Map lookup
-        let actualStartTime = startTimeSeconds;
-        const matchingCandle = candleTimeMap.get(startTimeSeconds);
-        
-        if (!matchingCandle) {
-          // No exact match â€” binary search for nearest candle before event
-          const idx = lowerBound(startTimeSeconds);
-          if (idx > 0) {
-            actualStartTime = candleTimeArray[idx - 1];
-          } else if (idx < candleTimeArray.length) {
-            actualStartTime = candleTimeArray[idx];
-          }
-        }
-        
-        // Safety check: skip if start >= end
-        if (actualStartTime >= endTimeSeconds) {
-          return false;
-        }
-        
-        // Add to our linesToPrimitive array instead of creating a series!
-        linesToPrimitive.push({
-          price,
-          startTime: actualStartTime,
-          endTime: endTimeSeconds,
-          color,
-          lineWidth,
-          lineStyle,
-          label,
-          isResistance: lineType !== 'LL',
-        });
-        return true;
-      } catch (e) {
-        console.error('Error creating line:', e);
-        return false;
-      }
-    };
-
-    // Helper: find when a price level was first formed in HH/LL data.
-    // IMPORTANT: We look up the BoS/CHoCH's OWN price (the level that the line is
-    // drawn at), NOT PreviousPrice. The BoS line is drawn at `bos.price`, so its
-    // formation time must be when that exact level first appeared in HH/LL data.
-    // - BoS/CHoCH Bullish at price X â†’ the level is an HH (higher high) â†’ search HH points
-    // - BoS/CHoCH Bearish at price X â†’ the level is an LL (lower low)  â†’ search LL points
-    // We keep the OLDEST (earliest) occurrence (first time that level was formed).
-    const PRICE_TOLERANCE_VAL = 0.05;
-    const getPriceBucket = (p: number) => Math.round(p / PRICE_TOLERANCE_VAL);
-
-    // Pre-group HH points by price bucket for O(1) lookup
-    const hhFormationMap = new Map<number, number>();
-    filteredHhPoints.forEach(point => {
-      const bucket = getPriceBucket(point.price);
-      const t = point.timestamp > 1e10 ? Math.floor(point.timestamp / 1000) : point.timestamp;
-      const existing = hhFormationMap.get(bucket);
-      if (existing === undefined || t < existing) {
-        hhFormationMap.set(bucket, t);
-      }
+    const linesToPrimitive: StructureLineItem[] = buildRongsokanStructureOverlayLines({
+      candlesToUse,
+      structureLines,
+      activeTimeframe,
+      chartFromDate,
     });
 
-    // Pre-group LL points by price bucket for O(1) lookup
-    const llFormationMap = new Map<number, number>();
-    filteredLlPoints.forEach(point => {
-      const bucket = getPriceBucket(point.price);
-      const t = point.timestamp > 1e10 ? Math.floor(point.timestamp / 1000) : point.timestamp;
-      const existing = llFormationMap.get(bucket);
-      if (existing === undefined || t < existing) {
-        llFormationMap.set(bucket, t);
-      }
-    });
-
-    // Helper: find when a price level was first formed in HH/LL data.
-    const findLevelFormationTime = (
-      levelPrice: number,
-      direction: string, // 'BULLISH' or 'BEARISH'
-    ): number | undefined => {
-      const isBullish = direction === 'BULLISH';
-      const bucket = getPriceBucket(levelPrice);
-      
-      let matchTime: number | undefined;
-      const mapToUse = isBullish ? hhFormationMap : llFormationMap;
-      
-      // Check target bucket and adjacent buckets for floating point tolerance
-      for (const b of [bucket - 1, bucket, bucket + 1]) {
-        const t = mapToUse.get(b);
-        if (t !== undefined) {
-          if (matchTime === undefined || t < matchTime) {
-            matchTime = t;
-          }
-        }
-      }
-      return matchTime;
-    };
-
-    // Collect all lines to draw
-    const linesToDraw: Array<{
-      price: number;
-      timestamp: number;
-      color: string;
-      lineWidth: number;
-      lineStyle: number;
-      label: string;
-      lineType?: 'HH' | 'LL' | 'BOS_CHOCH';
-      levelFormationTime?: number;
-    }> = [];
-
-    // Add BoS lines to queue
-    filteredBosLines.forEach((bos) => {
-      const color = bos.direction === 'BULLISH' ? '#10b981' : '#ef4444';
-      const formationTime = bos.price
-        ? findLevelFormationTime(bos.price, bos.direction)
-        : undefined;
-      linesToDraw.push({
-        price: bos.price,
-        timestamp: bos.timestamp,
-        color,
-        lineWidth: 2,
-        lineStyle: LineStyle.Solid,
-        label: `BoS ${bos.price.toFixed(2)}`,
-        lineType: 'BOS_CHOCH',
-        levelFormationTime: formationTime,
-      });
-    });
-
-    // Add CHoCH lines to queue
-    filteredChochLines.forEach((choch) => {
-      const color = choch.direction === 'BULLISH' ? '#10b981' : '#ef4444';
-      const formationTime = choch.price
-        ? findLevelFormationTime(choch.price, choch.direction)
-        : undefined;
-      linesToDraw.push({
-        price: choch.price,
-        timestamp: choch.timestamp,
-        color,
-        lineWidth: 2,
-        lineStyle: LineStyle.Dashed,
-        label: `CHoCH ${choch.price.toFixed(2)}`,
-        lineType: 'BOS_CHOCH',
-        levelFormationTime: formationTime,
-      });
-    });
-
-    // Dedup (Opsi A, TIME-SCOPED)
-    const PRICE_TOLERANCE = 0.05;
-    const DEDUP_TIME_WINDOW_SEC = 7 * 24 * 3600; // 7 hari
-    const toSec = (t: number) => (t > 1e10 ? Math.floor(t / 1000) : t);
-    const bosChochByBucket = new Map<number, number[]>();
-    [...filteredBosLines, ...filteredChochLines].forEach((evt) => {
-      if (evt.price == null || evt.timestamp == null) return;
-      const key = Math.round(evt.price / PRICE_TOLERANCE);
-      const arr = bosChochByBucket.get(key);
-      if (arr) arr.push(toSec(evt.timestamp));
-      else bosChochByBucket.set(key, [toSec(evt.timestamp)]);
-    });
-    const priceMatchesBosChoch = (price: number, levelTime: number): boolean => {
-      if (bosChochByBucket.size === 0) return false;
-      const key = Math.round(price / PRICE_TOLERANCE);
-      const lt = toSec(levelTime);
-      for (const k of [key - 1, key, key + 1]) {
-        const arr = bosChochByBucket.get(k);
-        if (!arr) continue;
-        for (const ts of arr) {
-          if (ts >= lt && ts - lt <= DEDUP_TIME_WINDOW_SEC) return true;
-        }
-      }
-      return false;
-    };
-
-    const dedupKeepOldest = <T extends { price: number; timestamp: number }>(points: T[]): T[] => {
-      const byPrice = new Map<number, T>();
-      for (const p of points) {
-        const key = Math.round(p.price / PRICE_TOLERANCE);
-        const existing = byPrice.get(key);
-        if (!existing || p.timestamp < existing.timestamp) byPrice.set(key, p);
-      }
-      return [...byPrice.values()];
-    };
-    const dedupedHhPoints = dedupKeepOldest(filteredHhPoints);
-    const dedupedLlPoints = dedupKeepOldest(filteredLlPoints);
-
-    // Add HH lines (skip those overlapping a BoS/CHoCH level)
-    dedupedHhPoints.forEach((hh) => {
-      if (priceMatchesBosChoch(hh.price, hh.timestamp)) return;
-      const isH1 = hh.timeframe === 'H1';
-      linesToDraw.push({
-        price: hh.price,
-        timestamp: hh.timestamp,
-        color: isH1 ? '#1e40af' : '#60a5fa',
-        lineWidth: isH1 ? 2 : 1.5,
-        lineStyle: isH1 ? LineStyle.Dashed : LineStyle.Dotted,
-        label: `HH [${hh.timeframe}] ${hh.price.toFixed(2)}`,
-        lineType: 'HH',
-      });
-    });
-
-    // Add LL lines (skip those overlapping a BoS/CHoCH level)
-    dedupedLlPoints.forEach((ll) => {
-      if (priceMatchesBosChoch(ll.price, ll.timestamp)) return;
-      const isH1 = ll.timeframe === 'H1';
-      linesToDraw.push({
-        price: ll.price,
-        timestamp: ll.timestamp,
-        color: isH1 ? '#c2410c' : '#fb923c',
-        lineWidth: isH1 ? 2 : 1.5,
-        lineStyle: isH1 ? LineStyle.Dashed : LineStyle.Dotted,
-        label: `LL [${ll.timeframe}] ${ll.price.toFixed(2)}`,
-        lineType: 'LL',
-      });
-    });
-
-    const totalLines = linesToDraw.length;
-    let bosAdded = 0;
-    let chochAdded = 0;
-    let hhAdded = 0;
-    let llAdded = 0;
+    const totalLines = linesToPrimitive.length;
 
     // Show drawing progress popup
     setDrawLineProgress({ visible: true, percent: 0, current: 0, total: totalLines });
 
-    // Draw in chunks of 20 lines to keep progress animation smooth
     const chunkSize = 20;
     for (let startIdx = 0; startIdx < totalLines; startIdx += chunkSize) {
       const endIdx = Math.min(startIdx + chunkSize, totalLines);
-      
-      for (let j = startIdx; j < endIdx; j++) {
-        const line = linesToDraw[j];
-        const success = createHorizontalLine(
-          line.price,
-          line.timestamp,
-          line.color,
-          line.lineWidth,
-          line.lineStyle,
-          line.label,
-          line.lineType,
-          line.levelFormationTime,
-        );
-        if (success) {
-          if (line.lineType === 'BOS_CHOCH') {
-            if (line.label.startsWith('BoS')) bosAdded++;
-            else chochAdded++;
-          } else if (line.lineType === 'HH') {
-            hhAdded++;
-          } else if (line.lineType === 'LL') {
-            llAdded++;
-          }
-        }
-      }
-
-      // Update progress state
       const percent = Math.round((endIdx / totalLines) * 100);
       setDrawLineProgress({ visible: true, percent, current: endIdx, total: totalLines });
-
-      // Yield control (10ms)
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
 
@@ -1724,6 +1300,16 @@ export default function RongsokanPage() {
     };
   }, []);
 
+  const instrumentSlot = useMemo(() => <InstrumentSelector align="left" />, []);
+  const chartTitle = useMemo(
+    () => (
+      <span className="text-xl font-semibold inline-flex items-center gap-2">
+        <BatteryCharging size={26} aria-hidden="true" className="text-[var(--text-primary)]" /> {symbol} {activeTimeframe} Chart
+      </span>
+    ),
+    [symbol, activeTimeframe]
+  );
+
   return (
     <div
       style={{
@@ -1737,40 +1323,7 @@ export default function RongsokanPage() {
     >
       <Particles
         id="tsparticles-rongsokan"
-        options={{
-          background: { color: { value: "transparent" } },
-          fpsLimit: 60,
-          particles: {
-            number: { value: 80, density: { enable: true } },
-            color: { value: "#3b82f6" },
-            shape: { type: "circle" },
-            opacity: { value: 0.3 },
-            size: { value: { min: 1, max: 3 } },
-            links: {
-              enable: true,
-              distance: 150,
-              color: "#3b82f6",
-              opacity: 0.2,
-              width: 1,
-            },
-            move: {
-              enable: true,
-              speed: 1,
-              direction: "none",
-              outModes: { default: "out" },
-            },
-          },
-          interactivity: {
-            events: {
-              onHover: { enable: true, mode: "grab" },
-              onClick: { enable: true, mode: "push" },
-            },
-            modes: {
-              grab: { distance: 140, links: { opacity: 0.5 } },
-              push: { quantity: 4 },
-            },
-          },
-        }}
+        options={PARTICLES_OPTIONS}
         className="fixed inset-0 pointer-events-none"
         style={{ zIndex: 0 }}
       />
@@ -1810,109 +1363,45 @@ export default function RongsokanPage() {
           </div>
 
           {/* Stats Grid - Theme 09 Sapphire Platinum Sovereign Cards */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-            {/* Card 1: Total Trades */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Trades</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  ALL TIME
-                </span>
-              </div>
-              <div className="font-sans text-2xl sm:text-[28px] font-black tracking-tight text-slate-900">
-                {stats.total_trades.toLocaleString()}
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span>Total transaksi historis terekam</span>
-              </div>
-            </div>
-
-            {/* Card 2: Win Rate */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Win Rate</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  {stats.win_rate >= 50 ? "PROFITABLE" : "DRAWDOWN"}
-                </span>
-              </div>
-              <div className="font-sans text-2xl sm:text-[28px] font-black tracking-tight text-slate-900">
-                {stats.win_rate.toFixed(1)}%
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span className={stats.win_rate >= 50 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
-                  {stats.win_rate >= 50 ? "Target tercapai" : "Di bawah target"}
-                </span>
-                <span>• Winning percentage</span>
-              </div>
-            </div>
-
-            {/* Card 3: Total P&L */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Net P&L</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  REALTIME
-                </span>
-              </div>
-              <div className={cn("font-sans text-2xl sm:text-[28px] font-black tracking-tight", stats.total_pnl >= 0 ? "text-slate-900" : "text-rose-600")}>
-                {stats.total_pnl >= 0 ? `+$${stats.total_pnl.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `-$${Math.abs(stats.total_pnl).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span className={stats.total_pnl >= 0 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
-                  Net PnL
-                </span>
-                <span>Akumulasi profit/loss bersih</span>
-              </div>
-            </div>
-
-            {/* Card 4: Open Positions */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Open Positions</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  ACTIVE
-                </span>
-              </div>
-              <div className="font-sans text-2xl sm:text-[28px] font-black tracking-tight text-slate-900">
-                {stats.open_positions}
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span>{stats.open_positions === 0 ? "No active trades" : `${stats.open_positions} active trade${stats.open_positions > 1 ? "s" : ""}`}</span>
-              </div>
-            </div>
-          </section>
+          <TradesStatsGrid
+            stats={stats}
+            totalTradesBadge="ALL TIME"
+            totalTradesSubtitle="Total transaksi historis terekam"
+            winRateSubtitleSuffix="Winning percentage"
+            totalPnlSubtitle="Akumulasi profit/loss bersih"
+          />
 
           {/* Chart Section */}
           <div className="glass-card mb-8">
             <div className="mb-5">
               <ChartToolbar
-                instrumentSlot={<InstrumentSelector align="left" />}
-                title={<span className="text-xl font-semibold inline-flex items-center gap-2"><BatteryCharging size={26} aria-hidden="true" className="text-[var(--text-primary)]" /> {symbol} {activeTimeframe} Chart</span>}
+                instrumentSlot={instrumentSlot}
+                title={chartTitle}
                 activeTimeframe={activeTimeframe}
                 onTimeframeChange={handleTimeframeChange}
                 selectedYear={selectedYear}
                 onYearChange={handleYearChange}
                 selectedMonth={selectedMonth}
                 onMonthChange={handleMonthChange}
-                availableYears={availableYears}
-                availableMonths={availableMonths}
+                availableYears={AVAILABLE_YEARS}
+                availableMonths={AVAILABLE_MONTHS}
                 chartTimezone={chartTimezone}
                 onTimezoneChange={handleTimezoneChange}
                 showStructure={showStructure}
-                onToggleStructure={() => setShowStructure((prev) => !prev)}
+                onToggleStructure={handleToggleStructure}
                 showSessions={showSessions}
-                onToggleSessions={() => setShowSessions((prev) => !prev)}
+                onToggleSessions={handleToggleSessions}
                 showEMA200={showEMA200}
-                onToggleEMA200={() => setShowEMA200((prev) => !prev)}
+                onToggleEMA200={handleToggleEMA200}
                 showTrades={showTrades}
-                onToggleTrades={() => setShowTrades((prev) => !prev)}
+                onToggleTrades={handleToggleTrades}
                 structureLines={structureLines}
                 sessionZonesData={sessionZonesData}
                 backtestTradesData={backtestTradesData}
                 isFullHistoryLoaded={!!fullHistoryLoadedRef.current[activeTimeframe]}
                 dataMode={dataMode}
                 candlesCount={candlesCount}
-                onRefresh={() => refetchChartData()}
+                onRefresh={handleRefreshChart}
                 onLoadFullHistory={loadFullHistory}
                 onZoomIn={handleZoomIn}
                 onZoomOut={handleZoomOut}
@@ -1946,56 +1435,11 @@ export default function RongsokanPage() {
         </div>
       </div>
 
-      {/* Progress popup for Load Full History */}
-      {loadProgress.visible && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <div className="bg-gray-900 border border-purple-500/30 rounded-xl p-6 shadow-2xl w-96">
-            <div className="text-center mb-4">
-              <div className="text-purple-300 font-semibold text-sm mb-2">
-                <Loader2 size={14} className="inline animate-spin shrink-0" aria-hidden="true" />  Loading Full History
-              </div>
-              <div className="text-3xl font-bold text-white mb-1">
-                {loadProgress.percent}%
-              </div>
-              <div className="text-xs text-gray-400">{loadProgress.step}</div>
-              <div className="text-[10px] text-gray-500 mt-1">
-                {loadProgress.total.toLocaleString()} total rows
-              </div>
-            </div>
-            <div className="w-full h-2 bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-purple-500 to-blue-500 rounded-full"
-                style={{ width: `${loadProgress.percent}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Progress popup for Drawing Lines */}
-      {drawLineProgress.visible && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
-          <div className="bg-gray-900 border border-cyan-500/30 rounded-xl p-6 shadow-2xl w-96">
-            <div className="text-center mb-4">
-              <div className="text-cyan-300 font-semibold text-sm mb-2">
-                <PenLine size={14} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Drawing Structure Lines
-              </div>
-              <div className="text-3xl font-bold text-white mb-1">
-                {drawLineProgress.percent}%
-              </div>
-              <div className="text-xs text-gray-400">
-                Drawing line {drawLineProgress.current} of {drawLineProgress.total}
-              </div>
-            </div>
-            <div className="w-full h-2 bg-gray-700 rounded-full overflow-hidden">
-              <div
-                className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 rounded-full"
-                style={{ width: `${drawLineProgress.percent}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
+      <TradesProgressModals
+        loadProgress={loadProgress}
+        drawLineProgress={drawLineProgress}
+        variant="dark"
+      />
     </div>
   );
 }

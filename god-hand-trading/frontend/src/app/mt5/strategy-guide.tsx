@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useNavigate } from "react-router";
 import {
   BookOpen,
   Sparkles,
@@ -24,6 +25,7 @@ import {
   CircleDot,
   Maximize2,
   X,
+  ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import MT5Footer from "./components/MT5Footer";
@@ -126,16 +128,25 @@ function RuleCardView({
   card,
   icon: Icon,
   onZoom,
+  onOpenDetail,
+  detailLabel,
+  compact = false,
 }: {
   card: RuleCard;
   icon: typeof BookOpen;
   onZoom?: (payload: ZoomPayload) => void;
+  onOpenDetail?: () => void;
+  detailLabel?: string;
+  compact?: boolean;
 }) {
   const pngMeta = CARD_PNG_MAP[card.id];
 
   return (
     <div
-      className="glass-card relative overflow-hidden p-5 transition-all duration-200 hover:-translate-y-0.5"
+      className={cn(
+        "glass-card relative overflow-hidden transition-all duration-200 hover:-translate-y-0.5",
+        compact ? "p-3.5" : "p-5",
+      )}
       style={accentStyle(card.accent)}
     >
       <div
@@ -156,15 +167,36 @@ function RuleCardView({
           >
             <Icon size={15} aria-hidden="true" />
           </div>
-          <h3 className="truncate font-bold text-[var(--text-primary)] text-sm">{card.title}</h3>
+          <h3
+            className={cn(
+              "font-bold text-[var(--text-primary)]",
+              compact ? "line-clamp-2 text-xs leading-tight sm:text-[13px]" : "truncate text-sm",
+            )}
+          >
+            {card.title}
+          </h3>
         </div>
+        {compact && onOpenDetail ? (
+          <button
+            type="button"
+            onClick={onOpenDetail}
+            aria-label={detailLabel ?? "Detail"}
+            title={detailLabel ?? "Detail"}
+            className="flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded-md border border-[rgba(var(--neon-blue-rgb),0.3)] bg-[rgba(var(--neon-blue-rgb),0.08)] text-[var(--neon-blue)] transition-colors hover:bg-[rgba(var(--neon-blue-rgb),0.16)]"
+          >
+            <ArrowRight size={13} aria-hidden="true" />
+          </button>
+        ) : null}
       </div>
 
       {pngMeta ? (
         <button
           type="button"
           onClick={() => onZoom?.({ title: card.title, src: pngMeta.src })}
-          className="group relative mb-3.5 block w-full cursor-pointer overflow-hidden rounded-xl border border-[rgba(var(--neon-blue-rgb),0.22)] bg-[#F4F8FF] p-1 text-left transition-all hover:border-[var(--neon-blue)] hover:shadow-md"
+          className={cn(
+            "group relative block w-full cursor-pointer overflow-hidden rounded-xl border border-[rgba(var(--neon-blue-rgb),0.22)] bg-[#F4F8FF] p-1 text-left transition-all hover:border-[var(--neon-blue)] hover:shadow-md",
+            compact ? "mb-3" : "mb-3.5",
+          )}
           title="Klik untuk perbesar gambar"
         >
           <div className="aspect-[16/9] w-full overflow-hidden rounded-lg">
@@ -182,23 +214,44 @@ function RuleCardView({
         </button>
       ) : null}
 
-      <p className="mb-3 text-[12px] text-[var(--text-secondary)] leading-relaxed">{card.summary}</p>
-      <ul className="space-y-1.5">
-        {card.points.map((point) => (
-          <li key={point} className="flex items-start gap-2 text-[11.5px] text-[var(--text-secondary)] leading-snug">
-            <ChevronRight
-              size={12}
-              className="mt-0.5 flex-shrink-0"
-              style={{ color: "var(--accent)" }}
-              aria-hidden="true"
-            />
-            <span>{point}</span>
-          </li>
-        ))}
-      </ul>
-      <div className="mt-3 border-slate-200/70 border-t pt-2.5">
-        <span className="font-mono text-[10px] text-[var(--text-muted)]">{card.lineRef}</span>
-      </div>
+      <p
+        className={cn(
+          "mb-3 text-[12px] text-[var(--text-secondary)] leading-relaxed",
+          compact && "line-clamp-2",
+        )}
+      >
+        {card.summary}
+      </p>
+      {compact ? null : (
+        <ul className="space-y-1.5">
+          {card.points.map((point) => (
+            <li key={point} className="flex items-start gap-2 text-[11.5px] text-[var(--text-secondary)] leading-snug">
+              <ChevronRight
+                size={12}
+                className="mt-0.5 flex-shrink-0"
+                style={{ color: "var(--accent)" }}
+                aria-hidden="true"
+              />
+              <span>{point}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {compact ? null : (
+        <div className="mt-3 flex items-center justify-between gap-2 border-slate-200/70 border-t pt-2.5">
+          <span className="font-mono text-[10px] text-[var(--text-muted)]">{card.lineRef}</span>
+          {onOpenDetail ? (
+            <button
+              type="button"
+              onClick={onOpenDetail}
+              className="flex cursor-pointer items-center justify-center gap-1 rounded-md border border-[rgba(var(--neon-blue-rgb),0.3)] bg-[rgba(var(--neon-blue-rgb),0.08)] px-2.5 py-1 font-bold text-[10.5px] text-[var(--neon-blue)] transition-colors hover:bg-[rgba(var(--neon-blue-rgb),0.16)]"
+            >
+              {detailLabel ?? "Detail"}
+              <ArrowRight size={11} aria-hidden="true" />
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }
@@ -341,6 +394,7 @@ function OverviewTab() {
 }
 
 function StructureTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
+  const navigate = useNavigate();
   return (
     <div className="space-y-6">
       <SectionHeading
@@ -351,9 +405,31 @@ function StructureTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
         badge="M15"
       />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {STRUCTURE_RULES.map((card, idx) => (
-          <RuleCardView key={card.id} card={card} icon={STRUCTURE_ICONS[idx] ?? Layers} onZoom={onZoom} />
+          <RuleCardView
+            key={card.id}
+            card={card}
+            icon={STRUCTURE_ICONS[idx] ?? Layers}
+            onZoom={onZoom}
+            compact
+            onOpenDetail={
+              card.id === "struct-pivot"
+                ? () => navigate("/mt5/strategy-guide/pivot")
+                : card.id === "struct-choch"
+                  ? () => navigate("/mt5/strategy-guide/choch")
+                  : card.id === "struct-bos"
+                    ? () => navigate("/mt5/strategy-guide/bos")
+                    : undefined
+            }
+            detailLabel={
+              card.id === "struct-choch"
+                ? "Buka Simulasi CHoCH"
+                : card.id === "struct-bos"
+                  ? "Buka Simulasi BoS"
+                  : "Buka Simulasi 25 Bar"
+            }
+          />
         ))}
       </div>
 
@@ -389,43 +465,52 @@ function StructureTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
   );
 }
 
-function FilterRow({ spec }: { spec: FilterSpec }) {
+function FilterCard({ spec }: { spec: FilterSpec }) {
   const on = spec.enabled;
   const accent: AccentKey = on ? "emerald" : "ruby";
   return (
     <div
-      className="grid grid-cols-12 items-center gap-2 rounded-lg border border-slate-200/70 bg-white/60 px-3 py-2.5 transition-colors hover:bg-white"
+      className="flex h-full flex-col justify-between overflow-hidden rounded-xl border border-slate-200/70 bg-white/70 p-3 transition-colors hover:bg-white"
       style={{
-        borderLeft: `3px solid ${ACCENT_VAR[accent]}`,
+        borderTop: `3px solid ${ACCENT_VAR[accent]}`,
       }}
     >
-      <div className="col-span-1 font-black font-mono text-[var(--text-tertiary)] text-xs">{spec.order}</div>
-      <div className="col-span-4 min-w-0">
-        <div className="truncate font-bold text-[12px] text-[var(--text-primary)]">{spec.name}</div>
+      <div>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="font-black font-mono text-[var(--text-muted)] text-[11px]">
+            {String(spec.order).padStart(2, "0")}
+          </span>
+          <span
+            className="rounded-md border px-2 py-0.5 font-bold font-mono text-[10px]"
+            style={{
+              background: `rgba(${ACCENT_RGB[accent]}, 0.1)`,
+              borderColor: `rgba(${ACCENT_RGB[accent]}, 0.32)`,
+              color: ACCENT_VAR[accent],
+            }}
+          >
+            {on ? "ON" : "OFF"}
+          </span>
+        </div>
+        <div className="font-bold text-[var(--text-primary)] text-xs leading-tight sm:text-[13px]">
+          {spec.name}
+        </div>
         {spec.param !== "—" ? (
-          <div className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+          <div className="mt-1.5 break-all rounded border border-slate-200/80 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)]">
             {spec.param} = {spec.defaultValue.toLowerCase()}
           </div>
         ) : null}
+        <p className="mt-2 text-[11px] text-[var(--text-secondary)] leading-snug">{spec.rule}</p>
       </div>
-      <div className="col-span-5 text-[11px] text-[var(--text-secondary)] leading-snug">{spec.rule}</div>
-      <div className="col-span-2 flex justify-end">
-        <span
-          className="rounded-md border px-2 py-0.5 font-bold font-mono text-[10px]"
-          style={{
-            background: `rgba(${ACCENT_RGB[accent]}, 0.1)`,
-            borderColor: `rgba(${ACCENT_RGB[accent]}, 0.32)`,
-            color: ACCENT_VAR[accent],
-          }}
-        >
-          {on ? "ON" : "OFF"}
-        </span>
+      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-slate-200/70 border-t pt-2">
+        <span className="font-mono text-[9.5px] text-[var(--text-muted)]">{spec.lineRef}</span>
+        <span className="font-mono text-[9px] text-[var(--text-tertiary)]">reject: {spec.rejectReason}</span>
       </div>
     </div>
   );
 }
 
 function ExecutionTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
+  const navigate = useNavigate();
   return (
     <div className="space-y-6">
       <div className="glass-card relative overflow-hidden p-5">
@@ -437,29 +522,46 @@ function ExecutionTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
           accent="amber"
           badge="BERURUTAN"
         />
-        <div className="space-y-2">
-          <FilterRow spec={ENTRY_FILTERS[0]} />
-          <FilterRow spec={ENTRY_FILTERS[1]} />
-          <FilterRow spec={ENTRY_FILTERS[2]} />
-          <FilterRow spec={ENTRY_FILTERS[3]} />
-          <FilterRow spec={ENTRY_FILTERS[4]} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {ENTRY_FILTERS.map((spec) => (
+            <FilterCard key={spec.order} spec={spec} />
+          ))}
         </div>
         <p className="mt-3 text-[11px] text-[var(--text-tertiary)] leading-snug">
           Gate 1 (H1) dan Gate 3 (EMA Slope) selalu aktif mengikuti logika bawaan. Gate 2 (H4) default ON. Gate 4 (Body
           Ratio) dan Gate 5 (Session) default OFF sehingga tidak memblokir entry kecuali diaktifkan.
         </p>
+        <div className="mt-3 flex justify-end">
+          <button
+            type="button"
+            onClick={() => navigate("/mt5/strategy-guide/filter")}
+            className="flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 font-bold text-amber-700 text-xs transition-colors hover:bg-amber-100"
+          >
+            <ExternalLink size={12} aria-hidden="true" />
+            Lihat Simulasi Real (Filter Entry ON)
+          </button>
+        </div>
       </div>
 
       <SectionHeading
         icon={CircleDot}
         title="Aturan Eksekusi"
-        subtitle="Trigger entry, pencatatan reject, dan perhitungan SL/TP entry"
+        subtitle="Trigger entry dan pencatatan reject (SL/TP dipisah ke tab Risk & Exit)"
         accent="emerald"
         badge="SMC"
       />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {ENTRY_RULES.map((card, idx) => (
-          <RuleCardView key={card.id} card={card} icon={ENTRY_ICONS[idx] ?? Gauge} onZoom={onZoom} />
+          <RuleCardView
+            key={card.id}
+            card={card}
+            icon={ENTRY_ICONS[idx] ?? Gauge}
+            onZoom={onZoom}
+            onOpenDetail={
+              card.id === "entry-trigger" ? () => navigate("/mt5/strategy-guide/trigger") : undefined
+            }
+            compact
+          />
         ))}
       </div>
 
@@ -512,6 +614,7 @@ function ExampleRow({ price, ratio, lot, sl }: { price: string; ratio: string; l
 }
 
 function RiskTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
+  const navigate = useNavigate();
   return (
     <div className="space-y-6">
       <SectionHeading
@@ -521,9 +624,23 @@ function RiskTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
         accent="emerald"
         badge="RISK"
       />
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {RISK_RULES.map((card, idx) => (
-          <RuleCardView key={card.id} card={card} icon={RISK_ICONS[idx] ?? ShieldCheck} onZoom={onZoom} />
+          <RuleCardView
+            key={card.id}
+            card={card}
+            icon={RISK_ICONS[idx] ?? ShieldCheck}
+            onZoom={onZoom}
+            onOpenDetail={
+              card.id === "risk-scaling" ||
+              card.id === "risk-sltp" ||
+              card.id === "risk-trailing" ||
+              card.id === "risk-exit"
+                ? () => navigate("/mt5/strategy-guide/risk")
+                : undefined
+            }
+            compact
+          />
         ))}
       </div>
 
@@ -531,28 +648,64 @@ function RiskTab({ onZoom }: { onZoom: (payload: ZoomPayload) => void }) {
         <div className="absolute top-0 right-0 left-0 h-[4px] bg-gradient-to-r from-[var(--neon-emerald)] to-[var(--neon-cyan)]" />
         <SectionHeading
           icon={Gauge}
-          title="Contoh Perhitungan Dynamic Scaling"
-          subtitle="BaseReferencePrice = 4500, LotSize = 0.05, Default SL/TP = 6000 poin"
+          title="Contoh Perhitungan Dynamic Scaling (Data Real 2026)"
+          subtitle="BaseReferencePrice = 4500, LotSize = 0.05, Default MaxSL/TP = 6000 poin"
           accent="emerald"
         />
-        <div className="overflow-hidden rounded-xl border border-slate-200/80">
-          <div className="grid grid-cols-4 gap-2 border-slate-200/80 border-b bg-[rgba(var(--neon-blue-rgb),0.06)] px-3 py-2 font-bold text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
-            <div>Harga</div>
-            <div>Ratio</div>
-            <div>Scaled Lot</div>
-            <div>Jarak SL/TP</div>
-          </div>
-          <div className="divide-y divide-slate-200/70">
-            <ExampleRow price="4000.00" ratio="0.889x" lot="0.056" sl="5333 poin" />
-            <ExampleRow price="4500.00" ratio="1.000x" lot="0.050" sl="6000 poin" />
-            <ExampleRow price="5000.00" ratio="1.111x" lot="0.050 (min)" sl="6667 poin" />
-            <ExampleRow price="5500.00" ratio="1.222x" lot="0.050 (min)" sl="7333 poin" />
+        <div className="overflow-x-auto rounded-xl border border-slate-200/80">
+          <div className="min-w-[600px]">
+            <div className="grid grid-cols-5 gap-2 border-slate-200/80 border-b bg-[rgba(var(--neon-blue-rgb),0.06)] px-3 py-2 font-bold text-[10px] text-[var(--text-muted)] uppercase tracking-wider">
+              <div>Struktur (Real)</div>
+              <div>Harga Entry</div>
+              <div>Ratio</div>
+              <div>Lot Aktual</div>
+              <div>SL / TP Awal (pts)</div>
+            </div>
+            <div className="divide-y divide-slate-200/70">
+              {[
+                { label: "BoS_1 SELL (29 Okt)", price: "4013.88", ratio: "0.8920x", lot: "0.06", sltp: "5352 / 5352" },
+                { label: "CHoCH SELL (9 Jun)", price: "4284.99", ratio: "0.9522x", lot: "0.05", sltp: "5713 / 5713" },
+                { label: "BoS_1 BUY (6 Jan · Z2)", price: "4459.54", ratio: "0.9910x", lot: "0.05", sltp: "5140 / 5946" },
+                { label: "BoS_1 BUY (20 Jan)", price: "4695.28", ratio: "1.0434x", lot: "0.05", sltp: "6260 / 6260" },
+                { label: "CHoCH BUY (27 Feb)", price: "5212.99", ratio: "1.1584x", lot: "0.04", sltp: "6746 / 6951" },
+              ].map((row) => (
+                <div key={row.label} className="grid grid-cols-5 gap-2 px-3 py-2 font-mono text-[11px] text-[var(--text-secondary)]">
+                  <div className="font-semibold text-[var(--text-primary)]">{row.label}</div>
+                  <div>{row.price}</div>
+                  <div className="text-blue-700">{row.ratio}</div>
+                  <div className="font-bold text-emerald-700">{row.lot}</div>
+                  <div>{row.sltp}</div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
         <p className="mt-2.5 text-[11px] text-[var(--text-tertiary)] leading-snug">
-          Lot = max(0.01, 0.05 / ratio). Saat harga naik, lot mengecil agar nilai risiko nominal tetap stabil. Jarak
-          SL/TP = 6000 x ratio sehingga jarak dalam USD ikut menyesuaikan harga emas.
+          Ratio = entryPrice / 4500. Lot = max(0.01, 0.05 / ratio) — terlihat nyata saat emas naik dari 4013 ke 5212,
+          lot turun dari 0.06 ke 0.04 dan jarak TP naik dari 5352 ke 6951 poin agar risiko USD tetap stabil.
         </p>
+        <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2">
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/80 p-3 text-[11px] text-[var(--text-secondary)] leading-relaxed">
+            <div className="mb-1 font-bold text-[11.5px] text-slate-800">
+              Contoh Mudah: Tanpa Base Reference (Entry 1000, LL 970)
+            </div>
+            <p>
+              Jarak ke LL = <strong>3000 pts</strong>. Karena angka kaku, bot tetap mengurangi buffer 2000 pts:{" "}
+              <strong>970 - 20 = 950.00 (5000 pts)</strong> — jadi kelebaran. Lot tetap <strong>0.05</strong>, risiko
+              maksimal ikut membesar (250 USD di SL 5000 pts).
+            </p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/55 p-3 text-[11px] text-[var(--text-secondary)] leading-relaxed">
+            <div className="mb-1 font-bold text-[11.5px] text-emerald-800">
+              Contoh Mudah: Pakai Base Reference 4500 (Aktif di Bot)
+            </div>
+            <p>
+              Ratio = 1000 / 4500 = <strong>0.2222x</strong>, sehingga MaxSL mengecil jadi <strong>1333 pts</strong>{" "}
+              dan lot naik jadi <strong>0.23</strong>. Karena jarak ke LL (3000) &gt; 1333, LL diabaikan dan SL dipotong
+              tepat di <strong>986.67 (1333 pts)</strong> agar risiko tetap ~300 USD.
+            </p>
+          </div>
+        </div>
       </div>
 
       <div className="glass-card relative overflow-hidden p-5">

@@ -245,6 +245,21 @@ async def get_market_structure():
         )
 
 
+def _dedup_structure_points(points: list[dict], decimals: int = 5) -> list[dict]:
+    """Deduplicate identical (timeframe, type, price, timestamp) structure points and sort ascending."""
+    seen: dict[tuple[str, str, float, int], dict] = {}
+    for pt in sorted(points, key=lambda p: (int(p.get("timestamp", 0)), int(p.get("status", "") != "Updated"))):
+        key = (
+            str(pt.get("timeframe", "")).upper(),
+            str(pt.get("type", "")).upper(),
+            round(float(pt.get("price", 0.0)), decimals),
+            int(pt.get("timestamp", 0)),
+        )
+        if key not in seen:
+            seen[key] = pt
+    return sorted(seen.values(), key=lambda p: int(p.get("timestamp", 0)))
+
+
 @router.get("/market-structure-lines")
 async def get_market_structure_lines(
     from_date: str = "2020-01-01",
@@ -256,7 +271,7 @@ async def get_market_structure_lines(
     """
     try:
         from datetime import datetime, timezone
-        from app.services.candle_store import get_candle_store, normalize_symbol
+        from app.services.candle_store import get_candle_store, normalize_symbol, symbol_decimals
 
         try:
             norm_sym = normalize_symbol(symbol)
@@ -293,6 +308,11 @@ async def get_market_structure_lines(
                     hh_points.append(pt)
                 elif t_up == "LL":
                     ll_points.append(pt)
+
+            decimals = symbol_decimals(norm_sym)
+            hh_points = _dedup_structure_points(hh_points, decimals=decimals)
+            ll_points = _dedup_structure_points(ll_points, decimals=decimals)
+
             lines = {
                 "symbol": norm_sym,
                 "bos_lines": bos_lines,

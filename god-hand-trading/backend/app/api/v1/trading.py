@@ -4,7 +4,7 @@ import logging
 from datetime import datetime
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, StreamingResponse
 
@@ -2434,6 +2434,70 @@ async def llm_trade_setup(payload: dict):
     except Exception as e:
         logger.error(f"LLM trade setup error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/replay/save-minio")
+async def save_replay_to_minio(payload: dict = Body(...)):
+    """Save exported Replay CSV rows as Parquet + optional sidecar .meta.json inside MinIO replay_runs/."""
+    import io
+    import json
+    import re
+    import pyarrow as pa
+    import pyarrow.parquet as pq
+    from app.services.candle_store import get_candle_store, normalize_symbol
+
+    csv_content = str(payload.get("csv_content") or "")
+    raw_symbol = str(payload.get("symbol") or "XAUUSD")
+    raw_filename = str(payload.get("filename") or "replay_run")
+    metadata = payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None
+
+    if not csv_content.strip():
+        raise HTTPException(status_code=422, detail="csv_content is empty")
+
+    try:
+        norm_sym = normalize_symbol(raw_symbol)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+    store = get_candle_store()
+    if not store.minio_configured:
+        raise HTTPException(status_code=503, detail="MinIO is not configured")
+
+    base_name = re.sub(r"\.csv$", "", raw_filename, flags=re.IGNORECASE)
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", base_name).strip("_") or "replay_run"
+    rel_path = f"replay_runs/symbol={norm_sym}/{safe_name}.parquet"
+    full_path = f"{store.bucket}/{rel_path}"
+    meta_rel_path = f"replay_runs/symbol={norm_sym}/{safe_name}.meta.json"
+    meta_full_path = f"{store.bucket}/{meta_rel_path}"
+
+    def _upload() -> dict:
+        import pandas as pd
+        df = pd.read_csv(io.StringIO(csv_content))
+        table = pa.Table.from_pandas(df, preserve_index=False)
+        s3 = store._get_s3()
+        pq.write_table(table, full_path, filesystem=s3, compression="zstd")
+        saved_meta_path = None
+        if metadata is not None:
+            meta_payload = {**metadata, "parquet_path": rel_path, "rows": int(len(df))}
+            meta_bytes = json.dumps(meta_payload, ensure_ascii=False, indent=2).encode("utf-8")
+            with s3.open_output_stream(meta_full_path) as stream:
+                stream.write(meta_bytes)
+            saved_meta_path = meta_rel_path
+        return {
+            "rows": int(len(df)),
+            "path": rel_path,
+            "meta_path": saved_meta_path,
+            "bucket": store.bucket,
+        }
+
+    try:
+        result = await run_in_threadpool(_upload)
+        return {"ok": True, **result}
+    except Exception as exc:
+        store._s3 = None
+        logger.error(f"Failed to save replay run to MinIO ({full_path}): {exc}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"Failed to save to MinIO: {exc}")
+
 
 
 

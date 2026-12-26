@@ -62,6 +62,17 @@ export function BackendHealthCheck({
     return <>{children}</>;
   }
 
+  if (!showError) {
+    return (
+      <div
+        className="fixed inset-0 z-9999 flex items-center justify-center"
+        style={{ background: "var(--bg-page)" }}
+      >
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+      </div>
+    );
+  }
+
   return (
     <AnimatePresence>
       {showError && (

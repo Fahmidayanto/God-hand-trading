@@ -1,6 +1,15 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "next-themes";
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLocation } from "react-router";
+import {
+  Links,
+  Meta,
+  Outlet,
+  Scripts,
+  ScrollRestoration,
+  isRouteErrorResponse,
+  useLocation,
+  useRouteError,
+} from "react-router";
 import { ParticlesProvider } from "@tsparticles/react";
 import { loadSlim } from "@tsparticles/slim";
 import type { Engine } from "@tsparticles/engine";
@@ -64,8 +73,57 @@ import { BackendHealthCheck } from "@/components/valuecell/app/backend-health-ch
 import { TrackerProvider } from "./provider/tracker-provider";
 import { FloatingChatbot } from "@/components/valuecell/app/floating-chatbot";
 
+export function HydrateFallback() {
+  return (
+    <div
+      className="flex min-h-screen w-full items-center justify-center"
+      style={{ background: "var(--bg-page)" }}
+    >
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+    </div>
+  );
+}
+
+export function ErrorBoundary() {
+  const error = useRouteError();
+  let message: string;
+  if (isRouteErrorResponse(error)) {
+    const data =
+      error.data != null
+        ? typeof error.data === "string"
+          ? error.data
+          : JSON.stringify(error.data)
+        : "";
+    message = `${error.status} ${error.statusText}${data ? ` - ${data}` : ""}`;
+  } else {
+    message = error instanceof Error ? error.message : String(error);
+  }
+
+  return (
+    <div
+      className="flex min-h-screen w-full flex-col items-center justify-center gap-4 p-6 text-center"
+      style={{ background: "var(--bg-page)" }}
+    >
+      <h1 className="text-lg font-semibold text-slate-800">
+        Terjadi kesalahan saat memuat halaman
+      </h1>
+      <p className="max-w-xl break-words font-mono text-sm text-slate-600">
+        {message}
+      </p>
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+        className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+      >
+        Muat ulang
+      </button>
+    </div>
+  );
+}
+
 export default function Root() {
   const location = useLocation();
+  const isRootRedirect = location.pathname === "/";
   const isMT5 = location.pathname.startsWith("/mt5");
 
   const particlesInit = async (engine: Engine) => {
@@ -86,7 +144,7 @@ export default function Root() {
             <TrackerProvider>
               <SidebarProvider>
                 <div className="fixed flex size-full overflow-hidden">
-                  {!isMT5 && <AppSidebar />}
+                  {!isMT5 && !isRootRedirect && <AppSidebar />}
 
                   <main
                     className="relative flex flex-1 overflow-hidden"
@@ -95,7 +153,7 @@ export default function Root() {
                     <Outlet />
                   </main>
                   <Toaster />
-                  <FloatingChatbot />
+                  {!isRootRedirect && <FloatingChatbot />}
                 </div>
               </SidebarProvider>
             </TrackerProvider>

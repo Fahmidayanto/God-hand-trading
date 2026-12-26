@@ -10,7 +10,7 @@ import {
   LineSeries,
   LineStyle,
 } from "lightweight-charts";
-import { Play, Pause, SkipForward, Square, Loader2, Calendar, CalendarDays, X, Rewind, Settings, Target, ChartNoAxesCombined, CircleDollarSign, Trophy, TrendingDown, TrendingUp, Trash2, Sliders, Layers, GripVertical, Minimize2, Maximize2, Download, Scissors, Clapperboard, MapPin, Shield, Clock3, Move, Zap, Bot, Brain, Lightbulb, Check, BarChart3, Package, Wallet, Tag, Scale, ClipboardList, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, ArrowRight, Lock, Unlock } from "lucide-react";
+import { Play, Pause, SkipForward, Square, Loader2, Calendar, X, Rewind, Target, Download, Scissors, Clapperboard, Move, Brain, Check, Scale, ArrowRight, Unlock, Database, ChevronDown } from "lucide-react";
 import {
   StructureLinesPrimitive,
   type StructureLineItem,
@@ -89,327 +89,66 @@ import {
   type StrategyParams,
   type StructureEvent,
 } from "./replay-engine";
-
-interface LiquidityTargetToggles {
-  pdhPdl: boolean;
-  pwhPwl: boolean;
-  session: boolean;
-  equalHighLow: boolean;
-  clearSwing: boolean;
-  fvg: boolean;
-}
-
-const DEFAULT_LIQUIDITY_TARGET_TOGGLES: LiquidityTargetToggles = {
-  pdhPdl: true,
-  pwhPwl: true,
-  session: true,
-  equalHighLow: true,
-  clearSwing: true,
-  fvg: true,
-};
-
-function liquidityTradeKey(ticket: number, entryTime: number): string {
-  return `${ticket}:${entryTime}`;
-}
-
-// â”€â”€ Types â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-export interface PositionPlanner {
-  type: "long" | "short";
-  entryPrice: number;
-  entryTime: number;
-  exitTime?: number;
-  durationBars?: number;
-  slPrice: number;
-  tpPrice: number;
-  lotSize: number;
-  riskRewardRatio: number;
-  riskAmountUsd?: number;
-  isAutoRisk?: boolean;
-}
-
-// â”€â”€ Constants â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-const SPEED_MAP: Record<string, number> = {
-  "1x": 400,
-  "2x": 200,
-  "3x": 100,
-  "5x": 50,
-  "10x": 20,
-  "50x": 5,
-  "100x": 1,
-  "1000x": 1,
-};
-
-const TIMEFRAME_SECONDS: Record<string, number> = {
-  M1: 60,
-  M5: 5 * 60,
-  M15: 15 * 60,
-  M30: 30 * 60,
-  H1: 60 * 60,
-  H4: 4 * 60 * 60,
-  D1: 24 * 60 * 60,
-  W1: 7 * 24 * 60 * 60,
-};
-
-const MONTHS = [
-  "January", "February", "March", "April", "May", "June",
-  "July", "August", "September", "October", "November", "December",
-];
-
-const STRUCTURE_COLORS: Record<string, string> = {
-  HH: "#22d3ee",
-  HL: "#a3e635",
-  LH: "#f97316",
-  LL: "#ef4444",
-  CHOCH: "#c084fc",
-  BOS: "#facc15",
-};
-
-function getSimpleMovingAverage(candles: ReplayCandle[], endIndex: number, period: number) {
-  if (endIndex < period - 1) return null;
-
-  let total = 0;
-  for (let index = endIndex - period + 1; index <= endIndex; index += 1) {
-    total += candles[index].close;
-  }
-  return total / period;
-}
-
-
-function getLastAcceptedLL(entryTime: number, structures: StructureEvent[]) {
-  let lastAcceptedLL: number | null = null;
-  for (const event of structures) {
-    if (event.time > entryTime) break;
-    if (event.type?.toUpperCase() === "LL") lastAcceptedLL = event.price;
-  }
-  return lastAcceptedLL;
-}
-
-function getLastAcceptedHH(entryTime: number, structures: StructureEvent[]) {
-  let lastAcceptedHH: number | null = null;
-  for (const event of structures) {
-    if (event.time > entryTime) break;
-    if (event.type?.toUpperCase() === "HH") lastAcceptedHH = event.price;
-  }
-  return lastAcceptedHH;
-}
-
-function formatMT5Time(ts: number | null | undefined): string {
-  if (!ts) return "";
-  const d = new Date(ts * 1000);
-  const Y = d.getUTCFullYear();
-  const M = String(d.getUTCMonth() + 1).padStart(2, "0");
-  const D = String(d.getUTCDate()).padStart(2, "0");
-  const h = String(d.getUTCHours()).padStart(2, "0");
-  const m = String(d.getUTCMinutes()).padStart(2, "0");
-  const s = String(d.getUTCSeconds()).padStart(2, "0");
-  return `${Y}.${M}.${D} ${h}:${m}:${s}`;
-}
-
-function EntryToggle({
-  label,
-  description,
-  checked,
-  onChange,
-  disabled = false,
-  disabledReason,
-}: {
-  label: string;
-  description?: string;
-  checked: boolean;
-  onChange: () => void;
-  disabled?: boolean;
-  disabledReason?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-4 px-1 py-3 transition-opacity",
-        disabled && "opacity-50"
-      )}
-      title={disabled ? disabledReason : undefined}
-    >
-      <div className="min-w-0">
-        <div className="text-xs font-semibold text-slate-800">{label}</div>
-        {description && <div className="mt-0.5 text-[10px] text-slate-500">{description}</div>}
-        {disabled && disabledReason && (
-          <div className="mt-0.5 text-[9px] text-amber-400/80"><AlertTriangle size={10} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" /> {disabledReason}</div>
-        )}
-      </div>
-      <button
-        type="button"
-        role="switch"
-        aria-checked={checked}
-        aria-label={label}
-        onClick={onChange}
-        disabled={disabled}
-        className={cn(
-          "relative h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70",
-          checked ? "border-cyan-400/50 bg-cyan-500/25" : "border-blue-300 bg-white",
-          disabled && "cursor-not-allowed"
-        )}
-      >
-        <span
-          className={cn(
-            "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-            checked ? "translate-x-4 bg-cyan-300" : "translate-x-0 bg-slate-500",
-            disabled && "bg-slate-700"
-          )}
-        />
-      </button>
-    </div>
-  );
-}
-
-function SlideOnOffToggle({
-  label,
-  description,
-  checked,
-  onChange,
-  accent = "cyan",
-  badgeText,
-  disabled = false,
-  tooltipFungsi,
-  tooltipContoh,
-}: {
-  label: string;
-  description?: string;
-  checked: boolean;
-  onChange: () => void;
-  accent?: "sky" | "purple" | "amber" | "cyan";
-  badgeText?: string;
-  disabled?: boolean;
-  tooltipFungsi?: string;
-  tooltipContoh?: string;
-}) {
-  const accentConfig = {
-    sky: {
-      activeTrack: "border-sky-400/60 bg-sky-500/25",
-      activeKnob: "translate-x-5 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]",
-      badgeOn: "bg-sky-50 text-sky-700 border-sky-300",
-      focusRing: "focus-visible:ring-sky-400/70",
-      iconColor: "text-sky-500",
-    },
-    purple: {
-      activeTrack: "border-purple-400/60 bg-purple-500/25",
-      activeKnob: "translate-x-5 bg-purple-400 shadow-[0_0_8px_rgba(192,132,252,0.6)]",
-      badgeOn: "bg-purple-50 text-purple-700 border-purple-300",
-      focusRing: "focus-visible:ring-purple-400/70",
-      iconColor: "text-purple-500",
-    },
-    amber: {
-      activeTrack: "border-amber-400/60 bg-amber-500/25",
-      activeKnob: "translate-x-5 bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.6)]",
-      badgeOn: "bg-amber-50 text-amber-700 border-amber-300",
-      focusRing: "focus-visible:ring-amber-400/70",
-      iconColor: "text-amber-500",
-    },
-    cyan: {
-      activeTrack: "border-cyan-400/60 bg-cyan-500/25",
-      activeKnob: "translate-x-5 bg-cyan-400 shadow-[0_0_8px_rgba(6,182,212,0.6)]",
-      badgeOn: "bg-cyan-50 text-cyan-700 border-cyan-300",
-      focusRing: "focus-visible:ring-cyan-400/70",
-      iconColor: "text-cyan-500",
-    },
-  }[accent];
-
-  return (
-    <div
-      className={cn(
-        "flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-lg border transition-all",
-        checked ? "bg-white border-slate-300/80 shadow-xs" : "bg-slate-50/50 border-transparent hover:bg-slate-50",
-        disabled && "opacity-50"
-      )}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center text-xs font-bold text-slate-800">
-          <Target size={13} className={cn("inline mr-1.5 -mt-px shrink-0", accentConfig.iconColor)} aria-hidden="true" />
-          <span className="truncate">{label}</span>
-          {badgeText && (
-            <span className={cn("ml-2 px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded border", accentConfig.badgeOn)}>
-              {badgeText}
-            </span>
-          )}
-          {tooltipFungsi && (
-            <StrategyTooltip fungsi={tooltipFungsi} contoh={tooltipContoh} />
-          )}
-        </div>
-        {description && <div className="mt-0.5 text-[10px] text-slate-500 leading-relaxed">{description}</div>}
-      </div>
-
-      <div className="flex items-center gap-2 shrink-0">
-        <span
-          className={cn(
-            "font-mono text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded border transition-colors",
-            checked
-              ? accentConfig.badgeOn
-              : "bg-slate-100 text-slate-400 border-slate-200"
-          )}
-        >
-          {checked ? "ON" : "OFF"}
-        </span>
-
-        <button
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          aria-label={`Toggle ${label}`}
-          onClick={onChange}
-          disabled={disabled}
-          className={cn(
-            "relative h-5 w-10 shrink-0 cursor-pointer rounded-full border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2",
-            checked
-              ? accentConfig.activeTrack
-              : "border-slate-300 bg-slate-200/90 hover:bg-slate-300",
-            accentConfig.focusRing,
-            disabled && "cursor-not-allowed"
-          )}
-        >
-          <span
-            className={cn(
-              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform duration-200 ease-out",
-              checked
-                ? accentConfig.activeKnob
-                : "translate-x-0 bg-white shadow-xs border border-slate-300"
-            )}
-          />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function StructureSchemaMap({ params }: { params: EntryFilterParams }) {
-  const nodes = [
-    { label: "CHoCH", x: 48, y: 24, active: params.entry_choch },
-    { label: "BOS 1", x: 104, y: 20, active: params.entry_bos },
-    { label: "BOS 2", x: 160, y: 20, active: params.entry_bos_cycle_2_plus && (params.max_bos_cycle === 0 || params.max_bos_cycle >= 2) },
-    { label: "BOS 3+", x: 216, y: 20, active: params.entry_bos_cycle_2_plus && (params.max_bos_cycle === 0 || params.max_bos_cycle >= 3) },
-  ];
-
-  return (
-    <div className="relative h-28 overflow-hidden rounded-lg border border-blue-200/80 bg-[#F0F6FF]/90">
-      <div className="absolute inset-x-0 bottom-0 h-16 opacity-50 [background-image:linear-gradient(rgba(30,41,59,.55)_1px,transparent_1px),linear-gradient(90deg,rgba(30,41,59,.55)_1px,transparent_1px)] [background-size:28px_16px] [transform:perspective(180px)_rotateX(58deg)] [transform-origin:bottom]" />
-      <svg viewBox="0 0 320 82" className="absolute left-1/2 top-3 h-[74px] w-[290px] -translate-x-1/2" aria-hidden="true">
-        <path d="M20 58 L48 24 L76 48 L104 20 L132 46 L160 20 L188 46 L216 20 L244 46 L272 20" fill="none" stroke="rgb(51 65 85)" strokeWidth="1.5" />
-        {nodes.map((node) => (
-          <g key={node.label}>
-            <text x={node.x} y="8" textAnchor="middle" className={cn("text-[8px] font-bold uppercase", node.active ? "fill-cyan-300" : "fill-slate-600")}>
-              {node.label}
-            </text>
-            <circle cx={node.x} cy={node.y} r="4" className={node.active ? "fill-cyan-400" : "fill-slate-700"} />
-            {node.active && <circle cx={node.x} cy={node.y} r="7" fill="none" stroke="rgb(34 211 238 / .22)" strokeWidth="3" />}
-          </g>
-        ))}
-      </svg>
-    </div>
-  );
-}
+import {
+  BASE_URL,
+  DEFAULT_LIQUIDITY_TARGET_TOGGLES,
+  INITIAL_BALANCE,
+  MONTHS,
+  SPEED_MAP,
+  TIMEFRAME_SECONDS,
+  formatMT5Time,
+  liquidityTradeKey,
+} from "./replay/constants";
+import type { LiquidityTargetToggles, PositionPlanner } from "./replay/types";
+export type { PositionPlanner } from "./replay/types";
+import {
+  CustomSelect,
+  EntryToggle,
+  SlideOnOffToggle,
+  StrategyTooltip,
+  StructureSchemaMap,
+} from "./replay/components/ReplayPrimitives";
+import { ReplayLoadingModal } from "./replay/components/ReplayLoadingModal";
+import {
+  MonthlySummarySection,
+  TransactionDetailModal,
+} from "./replay/components/MonthlySummarySection";
+import { PositionPlannerOverlay } from "./replay/components/PositionPlannerOverlay";
+import { LlmAndActivePanel } from "./replay/components/LlmAndActivePanel";
+import { StrategySettingsPanel } from "./replay/components/StrategySettingsPanel";
+import {
+  calculateSupplyDemandZones,
+  calculateLiquidityPools,
+  calculateDailyLiquidityLevels,
+  calculateWeeklyLiquidityLevels,
+  calculateSessionLiquidityLevels,
+} from "./replay/engine/smcZones";
+import {
+  computeStructureLinesForPlayhead,
+  getSimpleMovingAverage,
+  getLastAcceptedHH,
+  getLastAcceptedLL,
+} from "./replay/engine/structureLines";
+import { processTradesForPlayhead } from "./replay/engine/playheadTrades";
+import {
+  createFairValueGapCache,
+  getCachedFairValueGaps,
+  preserveUnchangedClosedPositions,
+} from "./replay/engine/hotPathCache";
+import {
+  computePlaybackFrameStep,
+  getPlaybackSpeedConfig,
+} from "./replay/engine/playbackScheduler";
+export {
+  calculateSupplyDemandZones,
+  calculateLiquidityPools,
+  calculateDailyLiquidityLevels,
+  calculateWeeklyLiquidityLevels,
+  calculateSessionLiquidityLevels,
+} from "./replay/engine/smcZones";
+export { computeStructureLinesForPlayhead } from "./replay/engine/structureLines";
 
 // â”€â”€ API helper â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000";
 
 async function fetchReplayData(
   yearFrom: number, monthFrom: number,
@@ -423,1942 +162,11 @@ async function fetchReplayData(
   return res.json();
 }
 
-// â”€â”€ Strategy Info Tooltip â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-interface StrategyTooltipProps {
-  fungsi: string;
-  contoh: string;
-}
-
-function StrategyTooltip({ fungsi, contoh }: StrategyTooltipProps) {
-  return (
-    <div className="group relative inline-block ml-1.5 align-middle cursor-help">
-      <span className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full bg-[#BFDBFE] text-[10px] text-slate-500 font-bold border border-blue-300/75 hover:bg-slate-700 hover:text-cyan-400 transition-colors">
-        ?
-      </span>
-      <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-2 w-64 p-3 hidden group-hover:block bg-white/95 border border-blue-200 rounded-xl text-[11px] text-slate-600 shadow-2xl backdrop-blur-md z-30 transition-all pointer-events-none">
-        <div className="font-bold text-cyan-400 mb-1">Fungsi:</div>
-        <div className="mb-2 leading-relaxed text-slate-800">{fungsi}</div>
-        <div className="font-bold text-purple-400 mb-0.5">Contoh:</div>
-        <div className="leading-relaxed text-slate-500">{contoh}</div>
-        <div className="absolute top-full left-1/2 -translate-x-1/2 border-4 border-transparent border-t-slate-950/95" />
-      </div>
-    </div>
-  );
-}
-
-// â”€â”€ Custom Dropdown Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-
-const SELECT_ACCENTS = {
-  blue: { border: "rgba(59, 130, 246, 0.45)", bg: "rgba(239, 246, 255, 0.95)", text: "#1e40af", shadow: "rgba(59, 130, 246, 0.15)" },
-  purple: { border: "rgba(139, 92, 246, 0.45)", bg: "rgba(250, 245, 255, 0.95)", text: "#6b21a8", shadow: "rgba(139, 92, 246, 0.15)" },
-  cyan: { border: "rgba(6, 182, 212, 0.45)", bg: "rgba(236, 254, 255, 0.95)", text: "#0e7490", shadow: "rgba(6, 182, 212, 0.15)" },
-  emerald: { border: "rgba(16, 185, 129, 0.45)", bg: "rgba(236, 253, 245, 0.95)", text: "#047857", shadow: "rgba(16, 185, 129, 0.15)" },
-  amber: { border: "rgba(245, 158, 11, 0.45)", bg: "rgba(254, 252, 232, 0.95)", text: "#b45309", shadow: "rgba(245, 158, 11, 0.15)" },
-  rose: { border: "rgba(239, 68, 68, 0.45)", bg: "rgba(254, 242, 242, 0.95)", text: "#b91c1c", shadow: "rgba(239, 68, 68, 0.15)" },
-};
-
-interface CustomSelectProps<T> {
-  value: T;
-  onChange: (val: T) => void;
-  options: T[];
-  getLabel: (val: T) => string;
-  accent?: keyof typeof SELECT_ACCENTS;
-  className?: string;
-}
-
-function CustomSelect<T extends string | number>({
-  value,
-  onChange,
-  options,
-  getLabel,
-  accent = "blue",
-  className,
-}: CustomSelectProps<T>) {
-  const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleOutsideClick = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleOutsideClick);
-    return () => document.removeEventListener("mousedown", handleOutsideClick);
-  }, []);
-
-  const c = (accent && SELECT_ACCENTS[accent]) || SELECT_ACCENTS.blue;
-
-  return (
-    <div ref={containerRef} className={cn("relative select-none z-[100] group", className)}>
-      <button
-        onClick={() => setIsOpen(!isOpen)}
-        className={cn(
-          "inline-flex items-center gap-1.5 px-2.5 py-1.5 border rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap outline-none shadow-sm",
-          className ? "w-full justify-between" : ""
-        )}
-        style={{
-          backgroundColor: c.bg,
-          borderColor: c.border,
-          color: c.text,
-          boxShadow: `0 1px 4px ${c.shadow}`,
-        }}
-      >
-        <span>{getLabel(value)}</span>
-        <ChevronDown size={12} className={cn("transition-transform duration-200", isOpen && "rotate-180")} style={{ color: c.text }} />
-      </button>
-
-      {isOpen && (
-        <div
-          className="absolute top-[calc(100%+6px)] right-0 min-w-[140px] bg-white border border-slate-200/90 rounded-[10px] p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.15)] z-[110]"
-        >
-          {options.map((opt) => {
-            const active = opt === value;
-            return (
-              <div
-                key={opt}
-                onClick={() => {
-                  onChange(opt);
-                  setIsOpen(false);
-                }}
-                className={cn(
-                  "px-2.5 py-2 rounded-md border border-transparent text-xs transition-all cursor-pointer",
-                  active ? "font-semibold" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                )}
-                style={
-                  active
-                    ? {
-                      backgroundColor: c.bg,
-                      borderColor: c.border,
-                      color: c.text,
-                      boxShadow: `0 1px 4px ${c.shadow}`,
-                    }
-                    : undefined
-                }
-              >
-                {getLabel(opt)}
-              </div>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // â”€â”€ Component â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-const getActualLotSizeLegacy = (t: any): number => {
-  const entry = t.entry_price ?? 0;
-  const exit = t.exit_price ?? 0;
-  const netProfit = t.net_profit ?? 0;
-  const priceDiff = Math.abs(exit - entry);
-
-  if (priceDiff > 0.01) {
-    const calculatedLot = Math.abs(netProfit) / (priceDiff * 100);
-    const roundedLot = Math.round(calculatedLot * 100) / 100;
-    if (roundedLot >= 0.01 && roundedLot <= 50.0) {
-      return roundedLot;
-    }
-  }
-  return t.lot_size ?? 0.05;
-};
-
-// ponytail: flat object params with defaults â€” no class, no registry
-interface StrategyParamsLegacy {
-  trailing_distance: number;   // USD, default 30.00 (3000 poin)
-  tp_trigger: number;          // USD, default 10.00 (1000 poin)
-  tp_ekspansi: number;         // USD, default 20.00 (2000 poin)
-  max_ekspansi: number;        // 0 = unlimited
-  enable_breakeven: boolean;
-  breakeven_trigger: number;   // USD profit from entry, default 15.00 (1500 poin)
-  breakeven_buffer: number;    // USD above entry, default 1.00 (100 poin)
-  lot_override: number;        // 0.00 = Auto
-  initial_tp_dist: number;     // USD, default 30.00 (3000 poin)
-  sl_safety_buffer: number;    // USD, default 10.00 (1000 poin)
-  min_sl_dist: number;         // USD, default 15.00 (1500 poin)
-  max_sl_dist: number;         // USD, default 30.00 (3000 poin)
-  force_24h_close: boolean;
-  enable_profit_target_exit: boolean; // Toggle Target Profit Exit (USD)
-  profit_target_exit_usd: number;     // USD target profit, default 300.00
-  initial_balance: number;     // USD, default 1000.00
-  // ATR-based adaptive SL/TP
-  use_atr_sltp: boolean;       // toggle ATR mode
-  atr_period: number;          // ATR lookback, default 14
-  atr_sl_multiplier: number;   // SL = ATR * multiplier, default 1.5
-  atr_tp_multiplier: number;   // TP = ATR * multiplier, default 2.0
-  show_supply_demand: boolean; // Visual Supply & Demand (Resistance & Support) Zones
-  show_liquidity_pools: boolean; // Visual Buy-Side (BSL) & Sell-Side (SSL) Liquidity Pools
-  // Price-Ratio Dynamic Scaling (Opsi 1: Adaptif Multi-Price Level)
-  use_price_ratio_scaling: boolean; // Toggle Price-Ratio Dynamic Scaling
-  base_reference_price: number;     // Baseline Reference Price (Default: 2000.0 USD)
-  risk_pct?: number;
-}
-
-const DEFAULT_STRATEGY_PARAMS_LEGACY: StrategyParamsLegacy = {
-  trailing_distance: 30.00,
-  tp_trigger: 10.00,
-  tp_ekspansi: 20.00,
-  max_ekspansi: 0,
-  enable_breakeven: false,
-  breakeven_trigger: 15.00,
-  breakeven_buffer: 1.00,
-  lot_override: 0.05,
-  initial_tp_dist: 30.00,
-  sl_safety_buffer: 10.00,
-  min_sl_dist: 15.00,
-  max_sl_dist: 30.00,
-  force_24h_close: true,
-  enable_profit_target_exit: false,
-  profit_target_exit_usd: 300.00,
-  initial_balance: 1000.00,
-  use_atr_sltp: false,
-  atr_period: 14,
-  atr_sl_multiplier: 1.5,
-  atr_tp_multiplier: 2.0,
-  show_supply_demand: false,
-  show_liquidity_pools: false,
-  use_price_ratio_scaling: true,
-  base_reference_price: 2000.00,
-};
-
-const INITIAL_BALANCE = 1000.00;
-
-// Calculate ATR (Average True Range) from candles up to a given time.
-// Returns the ATR value in price units (e.g. $ for XAUUSD), or null if
-// there aren't enough candles.
-const calculateATRLegacy = (
-  candles: any[],
-  upToTime: number,
-  period: number = 14,
-): number | null => {
-  if (!candles || candles.length <= period) return null;
-
-  // Binary search to find index of candle at or immediately before upToTime
-  let lo = 0, hi = candles.length - 1, targetIdx = -1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (candles[mid].time <= upToTime) {
-      targetIdx = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  if (targetIdx < period) return null;
-
-  let sumTR = 0;
-  for (let i = targetIdx; i > targetIdx - period; i--) {
-    const c = candles[i];
-    const prevClose = candles[i - 1].close;
-    const tr = Math.max(
-      c.high - c.low,
-      Math.abs(c.high - prevClose),
-      Math.abs(c.low - prevClose),
-    );
-    sumTR += tr;
-  }
-
-  return sumTR / period;
-};
-
-/**
- * Calculate active and historical Supply & Demand zones from price structure.
- * - Supply Zone: Originates from Swing High (HH/LH) peak or Bearish Displacement base.
- * - Demand Zone: Originates from Swing Low (LL/HL) valley or Bullish Displacement base.
- * Extends forward until mitigated by subsequent price action.
- */
-export function calculateSupplyDemandZones(
-  candles: ReplayCandle[],
-  structures: StructureEvent[],
-  currentCandleTime: number,
-  lookbackCount: number = 80,
-): SupplyDemandZoneItem[] {
-  if (!candles || candles.length === 0 || !structures || structures.length === 0) return [];
-
-  const rawZones: SupplyDemandZoneItem[] = [];
-  const maxTime = currentCandleTime;
-
-  // Filter structure events up to current time
-  const relevantEvents = structures
-    .filter((s) => s.time <= maxTime)
-    .slice(-lookbackCount);
-
-  for (const s of relevantEvents) {
-    const typeUpper = (s.type || "").toUpperCase();
-    const dirUpper = (s.direction || "").toUpperCase();
-
-    const isHhLh = typeUpper.includes("HH") || typeUpper.includes("LH");
-    const isHlLl = typeUpper.includes("HL") || typeUpper.includes("LL");
-    const isChochBos = typeUpper.includes("CHOCH") || typeUpper.includes("BOS");
-
-    if (!isHhLh && !isHlLl && !isChochBos) continue;
-
-    const isSupply = isHhLh || (isChochBos && dirUpper.includes("BEAR"));
-    const isDemand = isHlLl || (isChochBos && dirUpper.includes("BULL"));
-    if (!isSupply && !isDemand) continue;
-
-    // Find closest origin candle by timestamp using binary search
-    let lo = 0, hi = candles.length - 1, candleIdx = -1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (candles[mid].time <= s.time) {
-        candleIdx = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    if (candleIdx < 0 && candles.length > 0) candleIdx = 0;
-    const originCandle = candleIdx >= 0 ? candles[candleIdx] : null;
-
-    if (!originCandle) continue;
-
-    const startTime = s.time;
-    let topPrice = 0;
-    let bottomPrice = 0;
-    const type: "SUPPLY" | "DEMAND" = isSupply ? "SUPPLY" : "DEMAND";
-
-    if (isSupply) {
-      // Supply Zone: Originates from swing high peak down to candle body
-      topPrice = Math.max(originCandle.high, s.price);
-      const bodyMax = Math.max(originCandle.open, originCandle.close);
-      const zoneThickness = Math.max(1.8, (originCandle.high - originCandle.low) * 0.45);
-      bottomPrice = Math.max(originCandle.low, Math.min(bodyMax, topPrice - zoneThickness));
-      if (topPrice - bottomPrice < 1.2) bottomPrice = topPrice - 1.8;
-    } else {
-      // Demand Zone: Originates from swing low valley up to candle body
-      bottomPrice = Math.min(originCandle.low, s.price);
-      const bodyMin = Math.min(originCandle.open, originCandle.close);
-      const zoneThickness = Math.max(1.8, (originCandle.high - originCandle.low) * 0.45);
-      topPrice = Math.min(originCandle.high, Math.max(bodyMin, bottomPrice + zoneThickness));
-      if (topPrice - bottomPrice < 1.2) topPrice = bottomPrice + 1.8;
-    }
-
-    // Check mitigation by subsequent candles up to current playhead
-    let isMitigated = false;
-    let endTime = maxTime;
-
-    const startScanIdx = candleIdx + 1;
-    for (let i = startScanIdx; i < candles.length; i++) {
-      const c = candles[i];
-      if (c.time > maxTime) break;
-
-      if (isSupply) {
-        if (c.high > topPrice) {
-          isMitigated = true;
-          endTime = c.time;
-          break;
-        }
-      } else {
-        if (c.low < bottomPrice) {
-          isMitigated = true;
-          endTime = c.time;
-          break;
-        }
-      }
-    }
-
-    rawZones.push({
-      id: `${type}-${startTime}-${topPrice.toFixed(1)}`,
-      type,
-      topPrice,
-      bottomPrice,
-      startTime,
-      endTime,
-      isMitigated,
-      label: `${type} [${bottomPrice.toFixed(1)} - ${topPrice.toFixed(1)}]`,
-    });
-  }
-
-  // De-duplicate overlapping zones at nearly identical price levels (within 0.6 points)
-  const uniqueZones: SupplyDemandZoneItem[] = [];
-  const sorted = [...rawZones].sort((a, b) => b.startTime - a.startTime); // newest first
-
-  for (const zone of sorted) {
-    const isDuplicate = uniqueZones.some(
-      (existing) =>
-        existing.type === zone.type &&
-        Math.abs(existing.topPrice - zone.topPrice) <= 0.6 &&
-        Math.abs(existing.bottomPrice - zone.bottomPrice) <= 0.6
-    );
-    if (!isDuplicate) {
-      uniqueZones.push(zone);
-    }
-  }
-
-  return uniqueZones.reverse();
-}
-
-/**
- * Calculate active and swept Buy-Side Liquidity (BSL) and Sell-Side Liquidity (SSL) pools.
- * - BSL: Located at previous Swing Highs (HH/LH) & Equal Highs (EQH) where Buy Stops & Short SLs reside.
- * - SSL: Located at previous Swing Lows (LL/HL) & Equal Lows (EQL) where Sell Stops & Long SLs reside.
- */
-export function calculateLiquidityPools(
-  candles: ReplayCandle[],
-  structures: StructureEvent[],
-  currentCandleTime: number,
-  lookbackCount: number = 80,
-): LiquidityPoolItem[] {
-  if (!candles || candles.length === 0 || !structures || structures.length === 0) return [];
-
-  const rawPools: LiquidityPoolItem[] = [];
-  const maxTime = currentCandleTime;
-
-  const relevantEvents = structures
-    .filter((s) => s.time <= maxTime)
-    .slice(-lookbackCount);
-
-  for (let idx = 0; idx < relevantEvents.length; idx++) {
-    const s = relevantEvents[idx];
-    const typeUpper = (s.type || "").toUpperCase();
-
-    const isHigh = typeUpper.includes("HH") || typeUpper.includes("LH");
-    const isLow = typeUpper.includes("LL") || typeUpper.includes("HL");
-    if (!isHigh && !isLow) continue;
-
-    const poolType: "BSL" | "SSL" = isHigh ? "BSL" : "SSL";
-    const price = s.price;
-    const startTime = s.time;
-
-    // Check if there is an Equal High / Equal Low within 0.30 points
-    const hasEqualLevel = relevantEvents.some(
-      (other, oIdx) =>
-        oIdx !== idx &&
-        ((isHigh && (other.type?.toUpperCase().includes("HH") || other.type?.toUpperCase().includes("LH"))) ||
-         (isLow && (other.type?.toUpperCase().includes("LL") || other.type?.toUpperCase().includes("HL")))) &&
-        Math.abs(other.price - price) <= 0.30 &&
-        Math.abs(other.time - startTime) > 1800
-    );
-
-    // Find candle index where this structure formed using binary search
-    let lo = 0, hi = candles.length - 1, candleIdx = 0;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (candles[mid].time <= startTime) {
-        candleIdx = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
-    }
-    const startScanIdx = candleIdx >= 0 ? candleIdx + 1 : 0;
-
-    // Check if price has swept this liquidity level
-    let isSwept = false;
-    let endTime = maxTime;
-
-    for (let i = startScanIdx; i < candles.length; i++) {
-      const c = candles[i];
-      if (c.time > maxTime) break;
-
-      if (isHigh) {
-        if (c.high >= price + 0.15) {
-          isSwept = true;
-          endTime = c.time;
-          break;
-        }
-      } else {
-        if (c.low <= price - 0.15) {
-          isSwept = true;
-          endTime = c.time;
-          break;
-        }
-      }
-    }
-
-    const labelPrefix = hasEqualLevel ? (isHigh ? "EQH" : "EQL") : (isHigh ? "BSL" : "SSL");
-    rawPools.push({
-      id: `${poolType}-${startTime}-${price.toFixed(2)}`,
-      type: poolType,
-      price,
-      startTime,
-      endTime,
-      isSwept,
-      label: `${labelPrefix} [${price.toFixed(2)}]`,
-    });
-  }
-
-  // De-duplicate pools within 0.35 points, keeping the most recent
-  const uniquePools: LiquidityPoolItem[] = [];
-  const sorted = [...rawPools].sort((a, b) => b.startTime - a.startTime);
-
-  for (const pool of sorted) {
-    const isDup = uniquePools.some(
-      (existing) =>
-        existing.type === pool.type &&
-        Math.abs(existing.price - pool.price) <= 0.35
-    );
-    if (!isDup) {
-      uniquePools.push(pool);
-    }
-  }
-
-  return uniquePools.reverse();
-}
-
-/**
- * Calculate Previous Day High (PDH) and Previous Day Low (PDL) liquidity levels
- * for all historical days up to the current playhead candle (Option 2: All Historical Days).
- * Each trading day forms a horizontal segment from 00:00 to 23:59 (or playhead time for the active day).
- * - UNTOUCHED (FRESH): Harga intraday pada hari itu belum menyentuh level tersebut
- * - SWEPT ⚡: Wick intraday pada hari itu telah menembus level, namun tidak ada candle yang ditutup (close) di luar level
- * - BROKEN: Ada candle intraday pada hari itu yang ditutup (close) menembus level
- */
-export function calculateDailyLiquidityLevels(
-  currentCandle: ReplayCandle,
-  allCandles: ReplayCandle[],
-  d1Candles?: ReplayCandle[]
-): LiquidityLevelItem[] {
-  if (!currentCandle || !d1Candles || d1Candles.length < 2) return [];
-
-  // 1. Cari index candle D1 hari aktif saat ini (time <= currentCandle.time)
-  let todayD1Idx = -1;
-  for (let i = d1Candles.length - 1; i >= 0; i--) {
-    if (d1Candles[i].time <= currentCandle.time) {
-      todayD1Idx = i;
-      break;
-    }
-  }
-
-  if (todayD1Idx < 1) return [];
-
-  const results: LiquidityLevelItem[] = [];
-  const totalCandles = allCandles ? allCandles.length : 0;
-  let candlePtr = 0;
-
-  // 2. Loop setiap hari dari index 1 hingga todayD1Idx
-  for (let dayIdx = 1; dayIdx <= todayD1Idx; dayIdx++) {
-    const prevD1 = d1Candles[dayIdx - 1];
-    const currentD1 = d1Candles[dayIdx];
-    const isCurrentActiveDay = (dayIdx === todayD1Idx);
-
-    const pdhPrice = prevD1.high;
-    const pdlPrice = prevD1.low;
-
-    // Majukan pointer candlePtr sampai menemukan time >= prevD1.time
-    while (candlePtr < totalCandles && allCandles[candlePtr].time < prevD1.time) {
-      candlePtr++;
-    }
-
-    // Auto-snap startTime ke candle pertama yang ada di timeframe aktif (misal jam 01:00 di H1/M15)
-    let startTime = prevD1.time;
-    if (candlePtr < totalCandles && allCandles[candlePtr].time < currentD1.time) {
-      startTime = allCandles[candlePtr].time;
-    }
-
-    // Batas akhir hari:
-    // Jika hari aktif saat ini: sampai currentCandle.time
-    // Jika hari lampau: sampai bar terakhir hari tersebut di allCandles
-    let endTime: number;
-    if (isCurrentActiveDay) {
-      endTime = currentCandle.time;
-    } else {
-      const nextD1 = d1Candles[dayIdx + 1];
-      const dayCutoff = nextD1 ? nextD1.time : (currentD1.time + 86400);
-      let lastBarTime = currentD1.time;
-      let ePtr = candlePtr;
-      while (ePtr < totalCandles && allCandles[ePtr].time < dayCutoff) {
-        lastBarTime = allCandles[ePtr].time;
-        ePtr++;
-      }
-      endTime = lastBarTime;
-    }
-
-    // Evaluasi candle intraday dalam rentang [startTime, endTime]
-    let maxHigh = -Infinity;
-    let minLow = Infinity;
-    let hasBrokenPdh = false;
-    let hasBrokenPdl = false;
-    let hasCandles = false;
-
-    let scanPtr = candlePtr;
-    while (scanPtr < totalCandles && allCandles[scanPtr].time <= endTime) {
-      const c = allCandles[scanPtr];
-      hasCandles = true;
-      if (c.high > maxHigh) maxHigh = c.high;
-      if (c.low < minLow) minLow = c.low;
-      if (c.close >= pdhPrice) hasBrokenPdh = true;
-      if (c.close <= pdlPrice) hasBrokenPdl = true;
-      scanPtr++;
-    }
-
-    if (!hasCandles && isCurrentActiveDay) {
-      maxHigh = currentCandle.high;
-      minLow = currentCandle.low;
-      if (currentCandle.close >= pdhPrice) hasBrokenPdh = true;
-      if (currentCandle.close <= pdlPrice) hasBrokenPdl = true;
-    }
-
-    // Status PDH
-    let pdhStatus: LiquidityLevelStatus = "UNTOUCHED";
-    if (hasBrokenPdh) {
-      pdhStatus = "BROKEN";
-    } else if (maxHigh >= pdhPrice) {
-      pdhStatus = "SWEPT";
-    }
-
-    // Status PDL
-    let pdlStatus: LiquidityLevelStatus = "UNTOUCHED";
-    if (hasBrokenPdl) {
-      pdlStatus = "BROKEN";
-    } else if (minLow <= pdlPrice) {
-      pdlStatus = "SWEPT";
-    }
-
-    const dayKey = new Date(currentD1.time * 1000).toISOString().slice(0, 10);
-    const dailyPeriodKey = `D_${dayKey}`;
-
-    results.push(
-      {
-        id: `PDH-${startTime}-${pdhPrice.toFixed(2)}`,
-        type: "PDH",
-        price: pdhPrice,
-        startTime,
-        endTime,
-        status: pdhStatus,
-        label: `PDH ${pdhPrice.toFixed(2)}`,
-        periodLabel: dailyPeriodKey,
-      },
-      {
-        id: `PDL-${startTime}-${pdlPrice.toFixed(2)}`,
-        type: "PDL",
-        price: pdlPrice,
-        startTime,
-        endTime,
-        status: pdlStatus,
-        label: `PDL ${pdlPrice.toFixed(2)}`,
-        periodLabel: dailyPeriodKey,
-      }
-    );
-  }
-
-  return results;
-}
-
-export function calculateWeeklyLiquidityLevels(
-  currentCandle: ReplayCandle,
-  allCandles: ReplayCandle[],
-  w1Candles?: ReplayCandle[]
-): LiquidityLevelItem[] {
-  if (!currentCandle || !w1Candles || w1Candles.length < 2) return [];
-
-  // 1. Cari index candle W1 minggu aktif saat ini (time <= currentCandle.time)
-  let todayW1Idx = -1;
-  for (let i = w1Candles.length - 1; i >= 0; i--) {
-    if (w1Candles[i].time <= currentCandle.time) {
-      todayW1Idx = i;
-      break;
-    }
-  }
-
-  if (todayW1Idx < 1) return [];
-
-  const results: LiquidityLevelItem[] = [];
-  const totalCandles = allCandles ? allCandles.length : 0;
-  let candlePtr = 0;
-
-  // 2. Loop setiap minggu dari index 1 hingga todayW1Idx
-  for (let weekIdx = 1; weekIdx <= todayW1Idx; weekIdx++) {
-    const prevW1 = w1Candles[weekIdx - 1];
-    const currentW1 = w1Candles[weekIdx];
-    const isCurrentActiveWeek = (weekIdx === todayW1Idx);
-
-    const pwhPrice = prevW1.high;
-    const pwlPrice = prevW1.low;
-
-    // Majukan pointer candlePtr sampai menemukan time >= prevW1.time
-    while (candlePtr < totalCandles && allCandles[candlePtr].time < prevW1.time) {
-      candlePtr++;
-    }
-
-    // Auto-snap startTime ke candle pertama minggu tersebut di timeframe aktif
-    let startTime = prevW1.time;
-    if (candlePtr < totalCandles && allCandles[candlePtr].time < currentW1.time) {
-      startTime = allCandles[candlePtr].time;
-    }
-
-    // Batas akhir minggu:
-    // Jika minggu aktif saat ini: sampai currentCandle.time
-    // Jika minggu lampau: sampai bar terakhir minggu tersebut di allCandles
-    let endTime: number;
-    if (isCurrentActiveWeek) {
-      endTime = currentCandle.time;
-    } else {
-      const nextW1 = w1Candles[weekIdx + 1];
-      const weekCutoff = nextW1 ? nextW1.time : (currentW1.time + 7 * 86400);
-      let lastBarTime = currentW1.time;
-      let ePtr = candlePtr;
-      while (ePtr < totalCandles && allCandles[ePtr].time < weekCutoff) {
-        lastBarTime = allCandles[ePtr].time;
-        ePtr++;
-      }
-      endTime = lastBarTime;
-    }
-
-    // Evaluasi candle intraday dalam rentang [startTime, endTime]
-    let maxHigh = -Infinity;
-    let minLow = Infinity;
-    let hasBrokenPwh = false;
-    let hasBrokenPwl = false;
-    let hasCandles = false;
-
-    let scanPtr = candlePtr;
-    while (scanPtr < totalCandles && allCandles[scanPtr].time <= endTime) {
-      const c = allCandles[scanPtr];
-      hasCandles = true;
-      if (c.high > maxHigh) maxHigh = c.high;
-      if (c.low < minLow) minLow = c.low;
-      if (c.close >= pwhPrice) hasBrokenPwh = true;
-      if (c.close <= pwlPrice) hasBrokenPwl = true;
-      scanPtr++;
-    }
-
-    if (!hasCandles && isCurrentActiveWeek) {
-      maxHigh = currentCandle.high;
-      minLow = currentCandle.low;
-      if (currentCandle.close >= pwhPrice) hasBrokenPwh = true;
-      if (currentCandle.close <= pwlPrice) hasBrokenPwl = true;
-    }
-
-    // Status PWH
-    let pwhStatus: LiquidityLevelStatus = "UNTOUCHED";
-    if (hasBrokenPwh) {
-      pwhStatus = "BROKEN";
-    } else if (maxHigh >= pwhPrice) {
-      pwhStatus = "SWEPT";
-    }
-
-    // Status PWL
-    let pwlStatus: LiquidityLevelStatus = "UNTOUCHED";
-    if (hasBrokenPwl) {
-      pwlStatus = "BROKEN";
-    } else if (minLow <= pwlPrice) {
-      pwlStatus = "SWEPT";
-    }
-
-    const weekKey = new Date(currentW1.time * 1000).toISOString().slice(0, 10);
-    const weeklyPeriodKey = `W_${weekKey}`;
-
-    results.push(
-      {
-        id: `PWH-${startTime}-${pwhPrice.toFixed(2)}`,
-        type: "PWH",
-        price: pwhPrice,
-        startTime,
-        endTime,
-        status: pwhStatus,
-        label: `PWH ${pwhPrice.toFixed(2)}`,
-        periodLabel: weeklyPeriodKey,
-      },
-      {
-        id: `PWL-${startTime}-${pwlPrice.toFixed(2)}`,
-        type: "PWL",
-        price: pwlPrice,
-        startTime,
-        endTime,
-        status: pwlStatus,
-        label: `PWL ${pwlPrice.toFixed(2)}`,
-        periodLabel: weeklyPeriodKey,
-      }
-    );
-  }
-
-  return results;
-}
-
-export function calculateSessionLiquidityLevels(
-  currentCandle: ReplayCandle,
-  allCandles: ReplayCandle[]
-): LiquidityLevelItem[] {
-  if (!currentCandle || !allCandles || allCandles.length === 0) return [];
-
-  // Ambil buffer 7 hari terakhir hingga currentCandle.time untuk efisiensi tinggi (O(k))
-  const cutoffTime = currentCandle.time - 7 * 86400;
-  
-  let startIdx = 0;
-  let lo = 0;
-  let hi = allCandles.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (allCandles[mid].time >= cutoffTime) {
-      startIdx = mid;
-      hi = mid - 1;
-    } else {
-      lo = mid + 1;
-    }
-  }
-
-  interface SessionBucket {
-    session: "ASIA" | "LON" | "NY";
-    typeH: "ASIA_H" | "LON_H" | "NY_H";
-    typeL: "ASIA_L" | "LON_L" | "NY_L";
-    dayKey: string;
-    startTime: number;
-    highTime: number;
-    lowTime: number;
-    sessionEndTime: number;
-    high: number;
-    low: number;
-  }
-
-  const sessionBuckets = new Map<string, SessionBucket>();
-  let currIdx = startIdx;
-  const totalCandles = allCandles.length;
-
-  // 1. Kumpulkan candle per sesi di rentang aktif (Sesuai MT5 Server Time XAUUSD)
-  // Asia: Sydney + Tokyo (00:00 s/d 10:00 server)
-  // London: London Core (10:00 s/d 15:00 server)
-  // New York: US Session (15:00 s/d 24:00 server)
-  while (currIdx < totalCandles && allCandles[currIdx].time <= currentCandle.time) {
-    const c = allCandles[currIdx];
-    const d = new Date(c.time * 1000);
-    const hour = d.getUTCHours();
-    const dayKey = d.toISOString().slice(0, 10);
-
-    let sess: "ASIA" | "LON" | "NY" | null = null;
-    let typeH: "ASIA_H" | "LON_H" | "NY_H" = "ASIA_H";
-    let typeL: "ASIA_L" | "LON_L" | "NY_L" = "ASIA_L";
-
-    if (hour >= 1 && hour < 10) {
-      sess = "ASIA";
-      typeH = "ASIA_H";
-      typeL = "ASIA_L";
-    } else if (hour >= 10 && hour < 15) {
-      sess = "LON";
-      typeH = "LON_H";
-      typeL = "LON_L";
-    } else if (hour >= 15 && hour < 24) {
-      sess = "NY";
-      typeH = "NY_H";
-      typeL = "NY_L";
-    }
-
-    if (sess) {
-      const bucketKey = `${dayKey}_${sess}`;
-      let bucket = sessionBuckets.get(bucketKey);
-      if (!bucket) {
-        bucket = {
-          session: sess,
-          typeH,
-          typeL,
-          dayKey,
-          startTime: c.time,
-          highTime: c.time,
-          lowTime: c.time,
-          sessionEndTime: c.time,
-          high: c.high,
-          low: c.low,
-        };
-        sessionBuckets.set(bucketKey, bucket);
-      } else {
-        if (c.high > bucket.high) {
-          bucket.high = c.high;
-          bucket.highTime = c.time;
-        }
-        if (c.low < bucket.low) {
-          bucket.low = c.low;
-          bucket.lowTime = c.time;
-        }
-        bucket.sessionEndTime = c.time;
-      }
-    }
-    currIdx++;
-  }
-
-  // 2. Evaluasi status SWEPT / BROKEN untuk setiap sesi
-  const results: LiquidityLevelItem[] = [];
-
-  sessionBuckets.forEach((bucket) => {
-    // Tentukan target penutupan resmi sesi (Server Time)
-    // Asia: 10:00 UTC | London: 15:00 UTC | NY: 24:00 (00:00 hari berikutnya) UTC
-    const closeHour = bucket.session === "ASIA" ? 10 : bucket.session === "LON" ? 15 : 24;
-    const sessionTargetCloseTime = Math.floor(Date.parse(`${bucket.dayKey}T00:00:00Z`) / 1000) + closeHour * 3600;
-
-    // Garis sesi terkunci tepat di rentang waktu sesi (mis. Asia 02:00 - 10:00)
-    const projEndTime = sessionTargetCloseTime;
-
-    // Evaluasi interaksi candle setelah sesi berakhir s/d candle saat ini
-    let maxHighAfter = -Infinity;
-    let minLowAfter = Infinity;
-    let hasBrokenH = false;
-    let hasBrokenL = false;
-
-    let evalIdx = startIdx;
-    while (evalIdx < totalCandles && allCandles[evalIdx].time <= currentCandle.time) {
-      const ec = allCandles[evalIdx];
-      if (ec.time > bucket.sessionEndTime) {
-        if (ec.high > maxHighAfter) maxHighAfter = ec.high;
-        if (ec.low < minLowAfter) minLowAfter = ec.low;
-        if (ec.close >= bucket.high) hasBrokenH = true;
-        if (ec.close <= bucket.low) hasBrokenL = true;
-      }
-      evalIdx++;
-    }
-
-    let statusH: LiquidityLevelStatus = "UNTOUCHED";
-    if (hasBrokenH) {
-      statusH = "BROKEN";
-    } else if (maxHighAfter >= bucket.high) {
-      statusH = "SWEPT";
-    }
-
-    let statusL: LiquidityLevelStatus = "UNTOUCHED";
-    if (hasBrokenL) {
-      statusL = "BROKEN";
-    } else if (minLowAfter <= bucket.low) {
-      statusL = "SWEPT";
-    }
-
-    const sessionPeriodKey = `${bucket.dayKey}_${bucket.session}`;
-
-    results.push(
-      {
-        id: `${bucket.typeH}-${bucket.startTime}-${bucket.high.toFixed(2)}`,
-        type: bucket.typeH,
-        price: bucket.high,
-        startTime: bucket.startTime,
-        endTime: projEndTime,
-        status: statusH,
-        label: `${bucket.session} H ${bucket.high.toFixed(2)}`,
-        periodLabel: sessionPeriodKey,
-      },
-      {
-        id: `${bucket.typeL}-${bucket.startTime}-${bucket.low.toFixed(2)}`,
-        type: bucket.typeL,
-        price: bucket.low,
-        startTime: bucket.startTime,
-        endTime: projEndTime,
-        status: statusL,
-        label: `${bucket.session} L ${bucket.low.toFixed(2)}`,
-        periodLabel: sessionPeriodKey,
-      }
-    );
-  });
-
-  return results;
-}
-
-/**
- * Compute active market structure lines (HH/LL/BOS/CHOCH) at the current playhead candle.
- * Strictly enforces single highest HH and lowest LL per active swing leg (discards lower internal highs or higher internal lows).
- */
-export function computeStructureLinesForPlayhead(
-  data: ReplayData,
-  currentCandleTime: number,
-  candleTimeArray?: number[]
-): StructureLineItem[] {
-  if (!data || !data.candles || data.candles.length === 0 || !data.structures) return [];
-
-  const lowerBound = (target: number): number => {
-    if (candleTimeArray && candleTimeArray.length > 0) {
-      let lo = 0, hi = candleTimeArray.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (candleTimeArray[mid] < target) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo;
-    }
-    const arr = data.candles;
-    let lo = 0, hi = arr.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (arr[mid].time < target) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
-
-  const isLevelBrokenAtPlayhead = (h: StructureEvent, playheadTime: number): boolean => {
-    const hType = h.type?.toUpperCase();
-    if (hType !== "HH" && hType !== "LL" && hType !== "LH" && hType !== "HL") {
-      return false;
-    }
-
-    const breakEvent = data.structures.find((b) => {
-      const bType = b.type?.toUpperCase();
-      if (bType !== "BOS" && bType !== "CHOCH") return false;
-      if (b.time <= h.time || b.time > playheadTime) return false;
-      const bDir = b.direction?.toUpperCase();
-      const isHigh = hType === "HH" || hType === "LH";
-      if (isHigh && bDir === "BULLISH") {
-        return Math.abs(b.price - h.price) <= 0.08 || b.previous_price === h.price;
-      } else if (!isHigh && bDir === "BEARISH") {
-        return Math.abs(b.price - h.price) <= 0.08 || b.previous_price === h.price;
-      }
-      return false;
-    });
-
-    return breakEvent ? playheadTime >= breakEvent.time : false;
-  };
-
-  // Find true candle peak/valley formation time for HH/LL lines
-  const findPeakValleyFormationTime = (
-    price: number,
-    stype: string,
-    eventTime: number
-  ): number => {
-    const isHigh = stype === "HH" || stype === "LH";
-    const startIdx = lowerBound(eventTime);
-    if (startIdx < data.candles.length && data.candles[startIdx].time === eventTime) {
-      const val = isHigh ? data.candles[startIdx].high : data.candles[startIdx].low;
-      if (Math.abs(val - price) <= 0.08) {
-        return eventTime;
-      }
-    }
-    for (let i = startIdx; i >= Math.max(0, startIdx - 400); i--) {
-      if (i < data.candles.length) {
-        const c = data.candles[i];
-        const val = isHigh ? c.high : c.low;
-        if (Math.abs(val - price) <= 0.08) {
-          return c.time;
-        }
-      }
-    }
-    return eventTime;
-  };
-
-  const findLevelFormationTime = (
-    levelPrice: number,
-    direction: string,
-    eventTime: number,
-    timeframe: string
-  ): number | undefined => {
-    const isBullish = direction?.toUpperCase() === 'BULLISH';
-    const targetTypes = isBullish ? ["HH", "LH"] : ["LL", "HL"];
-    let bestTime: number | undefined;
-    let hasCandleMatch = false;
-
-    for (const item of data.structures) {
-      const itemType = item.type?.toUpperCase();
-      if (targetTypes.includes(itemType) && item.time < eventTime && item.timeframe === timeframe) {
-        if (Math.abs(item.price - levelPrice) <= 0.08) {
-          const cIdx = lowerBound(item.time);
-          const candle = data.candles[cIdx];
-          const isExactPeak = candle && candle.time === item.time &&
-            (isBullish ? Math.abs(candle.high - levelPrice) <= 0.08 : Math.abs(candle.low - levelPrice) <= 0.08);
-
-          if (isExactPeak) {
-            if (!hasCandleMatch || (bestTime !== undefined && item.time > bestTime)) {
-              bestTime = item.time;
-              hasCandleMatch = true;
-            }
-          } else if (!hasCandleMatch) {
-            if (bestTime === undefined || item.time > bestTime) {
-              bestTime = item.time;
-            }
-          }
-        }
-      }
-    }
-
-    if (!hasCandleMatch) {
-      const startSearchIdx = lowerBound(eventTime);
-      for (let i = startSearchIdx - 1; i >= 0; i--) {
-        const c = data.candles[i];
-        if (startSearchIdx - i > 400) break;
-        const match = isBullish ? Math.abs(c.high - levelPrice) <= 0.08 : Math.abs(c.low - levelPrice) <= 0.08;
-        if (match) {
-          return c.time;
-        }
-      }
-    }
-
-    return bestTime;
-  };
-
-  const linesToDraw: StructureLineItem[] = [];
-
-  for (const s of data.structures) {
-    const typeUpper = s.type?.toUpperCase() ?? "";
-    const dirUpper = s.direction?.toUpperCase() ?? "";
-    const isBullish = dirUpper === "BULLISH";
-
-    if (typeUpper === "BOS" || typeUpper === "CHOCH") {
-      if (currentCandleTime < s.time) {
-        continue;
-      }
-
-      const levelFormationTime = findLevelFormationTime(s.price, s.direction, s.time, s.timeframe);
-      const startTime = levelFormationTime ?? s.previous_time ?? (s.time - 900);
-      let endTime = s.time;
-
-      const dirUp = isBullish;
-      const startIdx = lowerBound(startTime + 1);
-      const endIdx = lowerBound(endTime);
-      for (let i = startIdx; i < endIdx; i++) {
-        const c = data.candles[i];
-        const crossed = dirUp ? c.close > s.price : c.close < s.price;
-        if (crossed) {
-          endTime = c.time;
-          break;
-        }
-      }
-
-      if (startTime < endTime) {
-        linesToDraw.push({
-          price: s.price,
-          startTime,
-          endTime,
-          color: isBullish ? '#10b981' : '#ef4444',
-          lineWidth: 2,
-          lineStyle: typeUpper === "BOS" ? LineStyle.Solid : LineStyle.Dashed,
-          label: `${typeUpper} ${s.price.toFixed(2)}`,
-          isResistance: isBullish,
-        });
-      }
-    } else if (typeUpper === "HH" || typeUpper === "LL" || typeUpper === "LH" || typeUpper === "HL") {
-      if (isLevelBrokenAtPlayhead(s, currentCandleTime)) {
-        continue;
-      }
-
-      // 1. Verified peak/valley formation time (attaches line strictly to the actual candle peak/valley)
-      const startTime = findPeakValleyFormationTime(s.price, typeUpper, s.time);
-      if (startTime > currentCandleTime) continue;
-
-      // 2. Check if a subsequent CHOCH or BOS event completed or broke this structural level
-      const breakEvent = data.structures.find((b) => {
-        const bType = b.type?.toUpperCase();
-        if (bType !== "BOS" && bType !== "CHOCH") return false;
-        if (b.time <= startTime || b.time > currentCandleTime) return false;
-        const prevMatch = b.previous_price !== undefined && Math.abs(b.previous_price - s.price) <= 0.08;
-        const priceMatch = Math.abs(b.price - s.price) <= 0.08;
-        return prevMatch || priceMatch;
-      });
-
-      const startIdx = lowerBound(startTime + 1);
-      const maxIdx = Math.min(startIdx + 20, data.candles.length);
-
-      let endTime = currentCandleTime;
-      let broke = false;
-
-      if (breakEvent) {
-        endTime = Math.min(breakEvent.time, currentCandleTime);
-        broke = true;
-      } else {
-        for (let i = startIdx; i < maxIdx; i++) {
-          const c = data.candles[i];
-          if (c.time > currentCandleTime) break;
-          const crossed = (typeUpper === "HH" || typeUpper === "LH") ? c.close > s.price : c.close < s.price;
-          if (crossed) {
-            endTime = c.time;
-            broke = true;
-            break;
-          }
-        }
-
-        if (!broke && maxIdx > startIdx) {
-          const maxCandleTime = data.candles[maxIdx - 1].time;
-          endTime = Math.min(maxCandleTime, currentCandleTime);
-        }
-      }
-
-      if (startTime < endTime) {
-        const isHigh = typeUpper === "HH" || typeUpper === "LH";
-        const color = isHigh ? '#60a5fa' : '#fb923c';
-        linesToDraw.push({
-          price: s.price,
-          startTime,
-          endTime,
-          color,
-          lineWidth: 1.5,
-          lineStyle: LineStyle.Dotted,
-          label: `${typeUpper} [M15] ${s.price.toFixed(2)}`,
-          isResistance: isHigh,
-        });
-      }
-    }
-  }
-
-  // Filter linesToDraw:
-  // Strictly enforce single highest HH and lowest LL per active overlapping swing leg
-  const filteredLinesToDraw: StructureLineItem[] = [];
-  const sortedLines = [...linesToDraw].sort((a, b) => a.startTime - b.startTime);
-  for (const line of sortedLines) {
-    const isHh = line.label.startsWith("HH") || line.label.startsWith("LH");
-    const isLl = line.label.startsWith("LL") || line.label.startsWith("HL");
-
-    if (isHh) {
-      // 1. De-duplicate identical level with same price & same formation time
-      const dup = filteredLinesToDraw.find(existing => {
-        const isExHh = existing.label.startsWith("HH") || existing.label.startsWith("LH");
-        return isExHh && Math.abs(existing.price - line.price) <= 0.08 && existing.startTime === line.startTime;
-      });
-      if (dup) continue;
-
-      // 2. Overlapping active cycle check
-      const overlappingHh = filteredLinesToDraw.find(existing => {
-        const isExHh = existing.label.startsWith("HH") || existing.label.startsWith("LH");
-        return isExHh && (line.startTime <= existing.endTime && line.endTime >= existing.startTime);
-      });
-
-      if (overlappingHh) {
-        if (line.price <= overlappingHh.price) {
-          // Lower internal high in same active leg -> discard line
-          continue;
-        } else {
-          // Higher peak in same active leg -> replace with highest peak
-          const idx = filteredLinesToDraw.indexOf(overlappingHh);
-          filteredLinesToDraw[idx] = line;
-          continue;
-        }
-      }
-    } else if (isLl) {
-      // 1. De-duplicate identical level with same price & same formation time
-      const dup = filteredLinesToDraw.find(existing => {
-        const isExLl = existing.label.startsWith("LL") || existing.label.startsWith("HL");
-        return isExLl && Math.abs(existing.price - line.price) <= 0.08 && existing.startTime === line.startTime;
-      });
-      if (dup) continue;
-
-      // 2. Overlapping active cycle check
-      const overlappingLl = filteredLinesToDraw.find(existing => {
-        const isExLl = existing.label.startsWith("LL") || existing.label.startsWith("HL");
-        return isExLl && (line.startTime <= existing.endTime && line.endTime >= existing.startTime);
-      });
-
-      if (overlappingLl) {
-        if (line.price >= overlappingLl.price) {
-          // Higher internal low in same active leg -> discard line
-          continue;
-        } else {
-          // Lower valley in same active leg -> replace with lowest valley
-          const idx = filteredLinesToDraw.indexOf(overlappingLl);
-          filteredLinesToDraw[idx] = line;
-          continue;
-        }
-      }
-    }
-
-    filteredLinesToDraw.push(line);
-  }
-
-  return filteredLinesToDraw;
-}
-
-function calculateTradeSwapLegacy(entryTs: number, exitTs: number, lotSize: number, isBuy: boolean): number {
-  if (!entryTs || !exitTs || exitTs <= entryTs) return 0.0;
-  const dailyRate = isBuy ? -12.50 : -4.50;
-  const startDay = Math.floor(entryTs / 86400) * 86400;
-  const endDay = Math.floor(exitTs / 86400) * 86400;
-
-  let totalDays = 0;
-  for (let t = startDay + 86400; t <= endDay; t += 86400) {
-    const dt = new Date(t * 1000);
-    const dow = dt.getUTCDay(); // 0: Sun, 1: Mon, 2: Tue, 3: Wed, 4: Thu, 5: Fri, 6: Sat
-    if (dow === 4) { // Crossing Wednesday midnight to Thursday -> 3x swap
-      totalDays += 3;
-    } else if (dow === 1 || dow === 2 || dow === 3 || dow === 5) {
-      totalDays += 1;
-    }
-  }
-  return Number((totalDays * dailyRate * lotSize).toFixed(2));
-}
-
-function simulateTrailingSLTPLegacy(
-  t: ReplayTrade,
-  candles: ReplayCandle[],
-  currentCandleTime: number,
-  structures: StructureEvent[],
-  params: StrategyParams = DEFAULT_STRATEGY_PARAMS
-) {
-  const entryPrice = t.entry_price ?? 0;
-  const typeLower = (t.type ?? "").toLowerCase();
-
-  // Price-Ratio Dynamic Scaling (Opsi 1)
-  const ratio = (params.use_price_ratio_scaling && params.base_reference_price > 0 && entryPrice > 0)
-    ? entryPrice / params.base_reference_price
-    : 1.0;
-
-  const actualLot = getActualLotSize(t);
-  const baseLot = params.lot_override > 0 ? params.lot_override : actualLot;
-  const tradeLotSize = params.use_price_ratio_scaling
-    ? Math.max(0.01, Number((baseLot / ratio).toFixed(2)))
-    : baseLot;
-
-  const effectiveTrailingDistance = params.trailing_distance * ratio;
-  const effectiveTpTrigger = params.tp_trigger * ratio;
-  const effectiveTpEkspansi = params.tp_ekspansi * ratio;
-  const effectiveBreakevenTrigger = params.breakeven_trigger * ratio;
-  const effectiveBuffer = params.breakeven_buffer * ratio;
-  const effectiveInitialTpDist = params.initial_tp_dist * ratio;
-  const effectiveSlSafetyBuffer = params.sl_safety_buffer * ratio;
-  const effectiveMinSlDist = (params.min_sl_dist ?? 15.00) * ratio;
-  const effectiveMaxSlDist = (params.max_sl_dist ?? 30.00) * ratio;
-
-  // Compute Initial SL and Initial TP
-  let initialSL: number;
-  let initialTP: number | null;
-
-  if (params.use_atr_sltp) {
-    const atr = calculateATR(candles, t.entry_time ?? 0, params.atr_period);
-    if (atr !== null && atr > 0) {
-      const slDist = atr * params.atr_sl_multiplier;
-      const tpDist = atr * params.atr_tp_multiplier;
-      initialSL = typeLower === "buy" ? entryPrice - slDist : entryPrice + slDist;
-      initialTP = typeLower === "buy" ? entryPrice + tpDist : entryPrice - tpDist;
-    } else {
-      const slDistance = Math.max(effectiveMinSlDist, Math.min(effectiveMaxSlDist, Math.abs(entryPrice - (typeLower === "buy" ? entryPrice - effectiveTrailingDistance : entryPrice + effectiveTrailingDistance))));
-      initialSL = typeLower === "buy" ? entryPrice - slDistance : entryPrice + slDistance;
-      initialTP = effectiveInitialTpDist > 0
-        ? (typeLower === "buy" ? entryPrice + effectiveInitialTpDist : entryPrice - effectiveInitialTpDist)
-        : (typeLower === "buy" ? entryPrice + 30.00 * ratio : entryPrice - 30.00 * ratio);
-    }
-  } else {
-    const structuralSL = (typeLower === "buy"
-      ? getLastAcceptedLL(t.entry_time ?? 0, structures)
-      : getLastAcceptedHH(t.entry_time ?? 0, structures)) ?? (typeLower === "buy"
-      ? (t.sl ?? entryPrice - effectiveTrailingDistance)
-      : (t.sl ?? entryPrice + effectiveTrailingDistance));
-    const bufferedSL = typeLower === "buy"
-      ? structuralSL - effectiveSlSafetyBuffer
-      : structuralSL + effectiveSlSafetyBuffer;
-    const slDistance = Math.max(effectiveMinSlDist, Math.min(effectiveMaxSlDist, Math.abs(entryPrice - bufferedSL)));
-    initialSL = typeLower === "buy" ? entryPrice - slDistance : entryPrice + slDistance;
-
-    initialTP = effectiveInitialTpDist > 0
-      ? (typeLower === "buy" ? entryPrice + effectiveInitialTpDist : entryPrice - effectiveInitialTpDist)
-      : (t.tp ?? (typeLower === "buy" ? entryPrice + 30.00 * ratio : entryPrice - 30.00 * ratio));
-  }
-
-  let currentSL = initialSL;
-  let currentTP = initialTP;
-  const slHistory: number[] = [initialSL];
-  const tpHistory: number[] = initialTP !== null ? [initialTP] : [];
-
-  let startIdx = 0;
-  let lo = 0;
-  let hi = candles.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (candles[mid].time >= (t.entry_time ?? 0)) {
-      startIdx = mid;
-      hi = mid - 1;
-    } else {
-      lo = mid + 1;
-    }
-  }
-
-  let endIdx = candles.length - 1;
-  lo = startIdx;
-  hi = candles.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    if (candles[mid].time <= currentCandleTime) {
-      endIdx = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-
-  let expansionCount = 0;
-  let beTriggered = false;
-  let isClosedSimulated = false;
-  let exitPriceSimulated: number | null = null;
-  let exitTimeSimulated: number | null = null;
-  let closeReason: "TP" | "SL" | "24H_FORCE" | "PROFIT_TARGET" | null = null;
-  let maxFavorablePoints = 0;
-  let maxAdversePoints = 0;
-
-  for (let i = startIdx; i <= endIdx; i++) {
-    const c = candles[i];
-    const price = c.close;
-
-    // Track MFE & MAE
-    if (typeLower === "buy") {
-      const fav = Math.max(0, (c.high - entryPrice) * 100);
-      const adv = Math.max(0, (entryPrice - c.low) * 100);
-      if (fav > maxFavorablePoints) maxFavorablePoints = Math.round(fav);
-      if (adv > maxAdversePoints) maxAdversePoints = Math.round(adv);
-    } else {
-      const fav = Math.max(0, (entryPrice - c.low) * 100);
-      const adv = Math.max(0, (c.high - entryPrice) * 100);
-      if (fav > maxFavorablePoints) maxFavorablePoints = Math.round(fav);
-      if (adv > maxAdversePoints) maxAdversePoints = Math.round(adv);
-    }
-
-    // 1. Force 24h Close (Hold limit 24 jam / weekend gap)
-    if (params.force_24h_close && (c.time - (t.entry_time ?? 0)) >= 86400) {
-      isClosedSimulated = true;
-      exitPriceSimulated = c.open;
-      exitTimeSimulated = c.time;
-      closeReason = "24H_FORCE";
-      break;
-    }
-
-    // 2. Dynamic TP Expansion pada Bar Open
-    if (typeLower === "buy") {
-      const canExpand = params.max_ekspansi === 0 || expansionCount < params.max_ekspansi;
-      if (canExpand && currentTP !== null && (currentTP - c.open) <= effectiveTpTrigger) {
-        const expandedTP = c.open + effectiveTpEkspansi;
-        if (expandedTP > currentTP) {
-          currentTP = expandedTP;
-          expansionCount++;
-          tpHistory.push(expandedTP);
-        }
-      }
-    } else if (typeLower === "sell") {
-      const canExpand = params.max_ekspansi === 0 || expansionCount < params.max_ekspansi;
-      if (canExpand && currentTP !== null && (c.open - currentTP) <= effectiveTpTrigger) {
-        const expandedTP = c.open - effectiveTpEkspansi;
-        if (expandedTP < currentTP) {
-          currentTP = expandedTP;
-          expansionCount++;
-          tpHistory.push(expandedTP);
-        }
-      }
-    }
-
-    // 3. Profit Target USD Exit
-    if (params.enable_profit_target_exit && params.profit_target_exit_usd > 0) {
-      const currentHighFloating = typeLower === "buy"
-        ? (c.high - entryPrice) * tradeLotSize * 100
-        : (entryPrice - c.low) * tradeLotSize * 100;
-      if (currentHighFloating >= params.profit_target_exit_usd) {
-        isClosedSimulated = true;
-        const exitTargetPrice = typeLower === "buy"
-          ? entryPrice + (params.profit_target_exit_usd / (tradeLotSize * 100))
-          : entryPrice - (params.profit_target_exit_usd / (tradeLotSize * 100));
-        exitPriceSimulated = Number(exitTargetPrice.toFixed(2));
-        exitTimeSimulated = c.time;
-        closeReason = "PROFIT_TARGET";
-        break;
-      }
-    }
-
-    // 4. Intra-Bar SL & TP Check
-    if (typeLower === "buy") {
-      if (c.low <= currentSL) {
-        isClosedSimulated = true;
-        exitPriceSimulated = currentSL;
-        exitTimeSimulated = c.time;
-        closeReason = "SL";
-        break;
-      }
-      if (currentTP !== null && c.high >= currentTP) {
-        isClosedSimulated = true;
-        exitPriceSimulated = currentTP;
-        exitTimeSimulated = c.time;
-        closeReason = "TP";
-        break;
-      }
-      if (params.enable_breakeven && c.high - entryPrice >= effectiveBreakevenTrigger) {
-        beTriggered = true;
-      }
-      const targetSL = price - effectiveTrailingDistance;
-      const minSL = entryPrice - effectiveTrailingDistance;
-      const maxSL = price - 1.50;
-      let newSL = Math.max(minSL, Math.min(maxSL, targetSL));
-      if (beTriggered) newSL = Math.max(newSL, entryPrice + effectiveBuffer);
-      newSL = Math.max(currentSL, newSL);
-      if (Math.abs(newSL - currentSL) >= 0.10) {
-        currentSL = newSL;
-        const lastSL = slHistory[slHistory.length - 1];
-        if (Math.abs(newSL - lastSL) >= 2.00) slHistory.push(newSL);
-      }
-    } else if (typeLower === "sell") {
-      const candleSpreadVal = (c.spread != null && c.spread > 0) ? (c.spread * 0.01) : 0.04;
-      // Multi-Point Ask Model: Open tick uses open + bar spread; for high/low evaluation use normal baseline spread (max 0.60 USD) to prevent rollover phantom spikes
-      const normalSpreadVal = Math.min(candleSpreadVal, 0.60);
-      const askHigh = Math.max(c.open + candleSpreadVal, c.high + normalSpreadVal);
-      const askLow = c.low + normalSpreadVal;
-      if (askHigh >= currentSL) {
-        isClosedSimulated = true;
-        exitPriceSimulated = currentSL;
-        exitTimeSimulated = c.time;
-        closeReason = "SL";
-        break;
-      }
-      if (currentTP !== null && askLow <= currentTP) {
-        isClosedSimulated = true;
-        exitPriceSimulated = currentTP;
-        exitTimeSimulated = c.time;
-        closeReason = "TP";
-        break;
-      }
-      if (params.enable_breakeven && entryPrice - c.low >= effectiveBreakevenTrigger) {
-        beTriggered = true;
-      }
-      const targetSL = price + effectiveTrailingDistance;
-      const maxSL = entryPrice + effectiveTrailingDistance;
-      const minSL = price + 1.50;
-      let newSL = Math.max(minSL, Math.min(maxSL, targetSL));
-      if (beTriggered) newSL = Math.min(newSL, entryPrice - effectiveBuffer);
-      newSL = Math.min(currentSL, newSL);
-      if (Math.abs(newSL - currentSL) >= 0.10) {
-        currentSL = newSL;
-        const lastSL = slHistory[slHistory.length - 1];
-        if (Math.abs(newSL - lastSL) >= 2.00) slHistory.push(newSL);
-      }
-    }
-  }
-
-  if (slHistory.length > 0 && Math.abs(currentSL - slHistory[slHistory.length - 1]) > 0.01) slHistory.push(currentSL);
-  if (currentTP !== null && tpHistory.length > 0 && Math.abs(currentTP - tpHistory[tpHistory.length - 1]) > 0.01) tpHistory.push(currentTP);
-
-  return {
-    initialSL,
-    initialTP,
-    sl: currentSL,
-    tp: currentTP,
-    slHistory,
-    tpHistory,
-    closeReason,
-    beTriggered,
-    isClosedSimulated,
-    exitPriceSimulated,
-    exitTimeSimulated,
-    expansionCount,
-    maxFavorablePoints,
-    maxAdversePoints,
-  };
-}
-
-function processTradesForPlayhead(
-  executedTrades: ReplayTrade[],
-  rejectedTrades: ReplayTrade[],
-  llmPositions: any[],
-  candle: ReplayCandle,
-  candles: ReplayCandle[],
-  structures: StructureEvent[],
-  strategyParams: StrategyParams,
-  positionManagementMode: ReplayExecutionMode,
-  liquidityManualCloses: Record<string, LiquidityManualClose>,
-  liquidityStrategySnapshots: Map<string, StrategyParams>,
-  threeBrainConfig: ThreeBrainConfig,
-  continuationObserverEnabled: boolean,
-  exitTargetObserverEnabled: boolean,
-  useLLMSetup: boolean,
-  activePlanner: any
-): {
-  runningProfit: number;
-  tradeStats: { total: number; wins: number; losses: number; threeBrainExits: number };
-  activePositions: any[];
-  overlayEntries: TradeOverlayEntry[];
-} {
-  let profit = 0;
-  let total = 0;
-  let wins = 0;
-  let losses = 0;
-  let threeBrainExits = 0;
-  const activePosList: any[] = [];
-  const overlayEntries: TradeOverlayEntry[] = [];
-  const isAtrEnabled = strategyParams.use_atr_sltp || useLLMSetup;
-
-  const llmEntryTimes = new Set(llmPositions.map(p => p.entry_time ?? 0));
-  for (const trade of rejectedTrades) {
-    if ((trade.entry_time ?? 0) > candle.time) continue;
-    if (llmEntryTimes.has(trade.entry_time ?? 0)) continue;
-    activePosList.push({
-      ticket: trade.ticket,
-      type: trade.type,
-      entry_time: trade.entry_time,
-      lot_size: trade.lot_size ?? 0,
-      entry_price: trade.entry_price ?? 0,
-      current_price: null,
-      sl: null,
-      tp: null,
-      original_sl: null,
-      original_tp: null,
-      status: "Rejected",
-      reject_reason: trade.reject_reason,
-      pnl: 0,
-      is_rejected: true,
-    });
-  }
-
-  for (const t of executedTrades) {
-    const entryTs = t.entry_time ?? 0;
-    if (entryTs <= candle.time) {
-      total++;
-      const tradeKey = liquidityTradeKey(t.ticket, entryTs);
-      let tradeStrategyParams = strategyParams;
-      if (positionManagementMode === "liquidity") {
-        const cachedParams = liquidityStrategySnapshots.get(tradeKey);
-        if (cachedParams) tradeStrategyParams = cachedParams;
-        else {
-          tradeStrategyParams = { ...strategyParams };
-          liquidityStrategySnapshots.set(tradeKey, tradeStrategyParams);
-        }
-      }
-      const actualLot = getActualLotSize(t);
-      const baseLot = tradeStrategyParams.lot_override > 0 ? tradeStrategyParams.lot_override : actualLot;
-      const entryPriceVal = t.entry_price ?? 0;
-      const ratio = (tradeStrategyParams.use_price_ratio_scaling && tradeStrategyParams.base_reference_price > 0 && entryPriceVal > 0)
-        ? entryPriceVal / tradeStrategyParams.base_reference_price
-        : 1.0;
-      const lotSize = tradeStrategyParams.use_price_ratio_scaling
-        ? Math.max(0.01, Number((baseLot / ratio).toFixed(2)))
-        : baseLot;
-
-      const simTime = candle.time;
-      const manualClose = liquidityManualCloses[liquidityTradeKey(t.ticket, entryTs)] ?? null;
-      const dynamicLevels = shouldUseThreeBrainExecution(
-        positionManagementMode === "three-brain" ? "three-brain" : "original",
-        continuationObserverEnabled,
-        exitTargetObserverEnabled,
-      )
-        ? simulateThreeBrainTradeOutcome(t, candles, structures, tradeStrategyParams, simTime, threeBrainConfig)
-        : positionManagementMode === "liquidity"
-          ? simulateLiquidityReplayTradeOutcome(t, candles, structures, tradeStrategyParams, {
-            currentCandleTime: simTime,
-            manualClose,
-          })
-          : simulateTrailingSLTP(t, candles, simTime, structures, tradeStrategyParams);
-      const isClosed = dynamicLevels.isClosedSimulated;
-
-      const entryPrice = t.entry_price ?? 0;
-      const typeLower = (t.type ?? "").toLowerCase();
-      const initialSL = dynamicLevels.initialSL;
-      const initialTP = dynamicLevels.initialTP;
-
-      const isBEActive = dynamicLevels.beTriggered;
-      const isTPMaxed = tradeStrategyParams.max_ekspansi > 0 && dynamicLevels.expansionCount >= tradeStrategyParams.max_ekspansi;
-      const beTriggerPrice = tradeStrategyParams.enable_breakeven
-        ? (typeLower === "buy" ? entryPrice + tradeStrategyParams.breakeven_trigger : entryPrice - tradeStrategyParams.breakeven_trigger)
-        : null;
-      const tpTriggerPrice = isTPMaxed
-        ? null
-        : (dynamicLevels.tp !== null
-            ? (typeLower === "buy" ? dynamicLevels.tp - tradeStrategyParams.tp_trigger : dynamicLevels.tp + tradeStrategyParams.tp_trigger)
-            : null
-          );
-
-      let finalExitPrice = entryPrice;
-      let finalExitTs: number | null = null;
-      let tradeProfit = 0;
-
-      if (isClosed) {
-        finalExitPrice = dynamicLevels.exitPriceSimulated ?? entryPrice;
-        finalExitTs = dynamicLevels.exitTimeSimulated ?? null;
-
-        const entryCandle = candles.find(c => c.time === entryTs) || candles.find(c => c.time === (entryTs - 900));
-        const entrySpreadPts = (entryCandle?.spread != null && entryCandle.spread > 0) ? entryCandle.spread : 4;
-        const spreadCost = (t.spread_cost != null && t.spread_cost > 0)
-          ? t.spread_cost
-          : (entrySpreadPts * 0.01) * lotSize * 100;
-        const commissionCost = t.commission ?? 0;
-        const swapCost = t.swap != null && t.swap !== 0
-          ? t.swap
-          : calculateTradeSwap(entryTs, finalExitTs ?? candle.time, lotSize, typeLower === "buy");
-
-        if (typeLower === "buy") {
-          tradeProfit = (finalExitPrice - entryPrice) * lotSize * 100 - spreadCost - commissionCost + swapCost;
-        } else {
-          tradeProfit = (entryPrice - finalExitPrice) * lotSize * 100 - spreadCost - commissionCost + swapCost;
-        }
-        tradeProfit = Number(tradeProfit.toFixed(2));
-
-        profit += tradeProfit;
-        if (tradeProfit > 0) wins++;
-        else if (tradeProfit < 0) losses++;
-        const isThreeBrainExit = dynamicLevels.closeReason === "THREE_BRAIN_EXIT"
-          || dynamicLevels.closeReason === "THREE_BRAIN_LOCK_EXIT";
-        if (isThreeBrainExit) threeBrainExits++;
-
-        activePosList.push({
-          ticket: t.ticket,
-          type: t.type,
-          entry_time: t.entry_time,
-          lot_size: lotSize,
-          entry_price: entryPrice,
-          current_price: finalExitPrice,
-          exit_price: finalExitPrice,
-          exit_time: finalExitTs,
-          sl: dynamicLevels.sl,
-          tp: dynamicLevels.tp,
-          original_sl: initialSL,
-          original_tp: initialTP,
-          sl_history: dynamicLevels.slHistory,
-          tp_history: dynamicLevels.tpHistory,
-          close_reason: dynamicLevels.closeReason,
-          expansion_count: dynamicLevels.expansionCount,
-          status: dynamicLevels.closeReason === "24H_FORCE" || dynamicLevels.closeReason === "THREE_BRAIN_FORCE_EXIT"
-            ? "Closed (24h)"
-            : dynamicLevels.closeReason === "MANUAL"
-              ? "Closed (Manual)"
-            : dynamicLevels.closeReason === "PROFIT_TARGET"
-              ? "Closed (Target USD)"
-              : isThreeBrainExit
-                ? "Closed (Otak 3)"
-                : "Closed",
-          pnl: tradeProfit,
-          be_trigger_price: beTriggerPrice,
-          is_be_active: isBEActive,
-          tp_trigger_price: tpTriggerPrice,
-          is_tp_maxed: isTPMaxed,
-          is_closed: true,
-        });
-      } else {
-        const entryCandle = candles.find(c => c.time === entryTs) || candles.find(c => c.time === (entryTs - 900));
-        const entrySpreadPts = (entryCandle?.spread != null && entryCandle.spread > 0) ? entryCandle.spread : 4;
-        const spreadCost = t.spread_cost != null && t.spread_cost > 0
-          ? t.spread_cost
-          : ((entrySpreadPts * 0.01) * lotSize * 100);
-        const openSwapCost = t.swap != null && t.swap !== 0
-          ? t.swap
-          : calculateTradeSwap(entryTs, candle.time, lotSize, typeLower === "buy");
-
-        if (typeLower === "buy") {
-          tradeProfit = (candle.close - entryPrice) * lotSize * 100 - spreadCost + openSwapCost;
-        } else {
-          tradeProfit = (entryPrice - candle.close) * lotSize * 100 - spreadCost + openSwapCost;
-        }
-        tradeProfit = Number(tradeProfit.toFixed(2));
-        profit += tradeProfit;
-
-        const isTPExpanded = dynamicLevels.tp !== null && Math.abs(dynamicLevels.tp - initialTP) > 0.01;
-        const isSLTrailing = dynamicLevels.sl !== null && Math.abs(dynamicLevels.sl - initialSL) > 0.01;
-
-        let statusText = "Normal";
-        if (isBEActive && isTPExpanded) {
-          statusText = "BE + TP Expanded";
-        } else if (isBEActive) {
-          statusText = "Break-Even";
-        } else if (isTPExpanded) {
-          statusText = "TP Expanded";
-        } else if (isSLTrailing) {
-          statusText = "Trailing";
-        }
-
-        activePosList.push({
-          ticket: t.ticket,
-          type: t.type,
-          entry_time: t.entry_time,
-          lot_size: lotSize,
-          entry_price: entryPrice,
-          current_price: candle.close,
-          sl: dynamicLevels.sl,
-          tp: dynamicLevels.tp,
-          original_sl: initialSL,
-          original_tp: initialTP,
-          sl_history: dynamicLevels.slHistory,
-          tp_history: dynamicLevels.tpHistory,
-          close_reason: dynamicLevels.closeReason,
-          expansion_count: dynamicLevels.expansionCount,
-          status: statusText,
-          pnl: tradeProfit,
-          be_trigger_price: beTriggerPrice,
-          is_be_active: isBEActive,
-          tp_trigger_price: tpTriggerPrice,
-          is_tp_maxed: isTPMaxed,
-        });
-      }
-
-      overlayEntries.push({
-        type: t.type,
-        entry_price: entryPrice,
-        sl: dynamicLevels.sl,
-        tp: dynamicLevels.tp,
-        profit: tradeProfit,
-        entry_time_ts: entryTs,
-        exit_time_ts: isClosed ? finalExitTs : null,
-        protection_activated_time_ts: dynamicLevels.protectionActivatedTime ?? null,
-        atr: (tradeStrategyParams.use_atr_sltp || useLLMSetup) ? calculateATR(candles, entryTs, tradeStrategyParams.atr_period) : null,
-        atr_start_ts: (tradeStrategyParams.use_atr_sltp || useLLMSetup) ? entryTs - tradeStrategyParams.atr_period * 900 : null,
-        atr_end_ts: isAtrEnabled ? entryTs : null,
-      });
-    }
-  }
-
-  // Active Planner
-  if (activePlanner) {
-    const exitTs = activePlanner.exitTime ?? (activePlanner.entryTime + (activePlanner.durationBars || 15) * 900);
-    overlayEntries.push({
-      type: activePlanner.type === "long" ? "BUY" : "SELL",
-      entry_price: activePlanner.entryPrice,
-      sl: activePlanner.slPrice,
-      tp: activePlanner.tpPrice,
-      profit: 0,
-      entry_time_ts: activePlanner.entryTime,
-      exit_time_ts: exitTs,
-      atr: null,
-      atr_start_ts: null,
-      atr_end_ts: null,
-    });
-  }
-
-  // LLM Positions
-  for (const llmPos of llmPositions) {
-    const entryTs = llmPos.entry_time ?? 0;
-    if (entryTs <= candle.time) {
-      if (llmPos.is_rejected) {
-        activePosList.push({
-          ticket: llmPos.ticket,
-          type: llmPos.type,
-          entry_time: llmPos.entry_time,
-          lot_size: llmPos.lot_size ?? 0,
-          entry_price: llmPos.entry_price ?? 0,
-          current_price: null,
-          sl: null,
-          tp: null,
-          original_sl: null,
-          original_tp: null,
-          status: "Rejected",
-          reject_reason: llmPos.reject_reason || "Ditolak / HOLD",
-          pnl: 0,
-          is_rejected: true,
-          is_llm: true,
-        });
-        continue;
-      }
-
-      total++;
-      const typeUpper = (llmPos.type ?? "BUY").toUpperCase();
-      const isBuy = typeUpper === "BUY";
-      const lotSize = llmPos.lot_size ?? 0.01;
-      const entryPrice = llmPos.entry_price ?? 0;
-      const slPrice = llmPos.sl ?? 0;
-      const tpPrice = llmPos.tp ?? 0;
-
-      let isClosed = false;
-      let exitPrice = candle.close;
-      let exitTime: number | null = null;
-      let statusText = "Running";
-
-      // Binary search start index
-      let startIdx = 0, lo = 0, hi = candles.length - 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (candles[mid].time >= entryTs) {
-          startIdx = mid;
-          hi = mid - 1;
-        } else {
-          lo = mid + 1;
-        }
-      }
-
-      let endIdx = candles.length - 1;
-      lo = startIdx;
-      hi = candles.length - 1;
-      while (lo <= hi) {
-        const mid = (lo + hi) >> 1;
-        if (candles[mid].time <= candle.time) {
-          endIdx = mid;
-          lo = mid + 1;
-        } else {
-          hi = mid - 1;
-        }
-      }
-
-      for (let i = startIdx; i <= endIdx; i++) {
-        const c = candles[i];
-        if (!c) continue;
-
-        if (strategyParams.force_24h_close && (c.time - entryTs) >= 86400) {
-          isClosed = true;
-          exitPrice = c.close;
-          exitTime = c.time;
-          statusText = "Closed (24h)";
-          break;
-        }
-
-        if (isBuy) {
-          if (slPrice > 0 && c.low <= slPrice) {
-            isClosed = true;
-            exitPrice = slPrice;
-            exitTime = c.time;
-            statusText = "Closed (SL)";
-            break;
-          } else if (tpPrice > 0 && c.high >= tpPrice) {
-            isClosed = true;
-            exitPrice = tpPrice;
-            exitTime = c.time;
-            statusText = "Closed (TP)";
-            break;
-          }
-        } else {
-          const candleSpreadVal = (c.spread != null && c.spread > 0) ? (c.spread * 0.01) : 0.04;
-          const normalSpreadVal = Math.min(candleSpreadVal, 0.60);
-          const askHigh = Math.max(c.open + candleSpreadVal, c.high + normalSpreadVal);
-          const askLow = c.low + normalSpreadVal;
-
-          if (slPrice > 0 && askHigh >= slPrice) {
-            isClosed = true;
-            exitPrice = slPrice;
-            exitTime = c.time;
-            statusText = "Closed (SL)";
-            break;
-          } else if (tpPrice > 0 && askLow <= tpPrice) {
-            isClosed = true;
-            exitPrice = tpPrice;
-            exitTime = c.time;
-            statusText = "Closed (TP)";
-            break;
-          }
-        }
-      }
-
-      let pnl = 0;
-      if (isClosed) {
-        if (isBuy) {
-          pnl = (exitPrice - entryPrice) * lotSize * 100;
-        } else {
-          pnl = (entryPrice - exitPrice) * lotSize * 100;
-        }
-        if (pnl > 0) wins++;
-        else if (pnl < 0) losses++;
-      } else {
-        if (isBuy) {
-          pnl = (candle.close - entryPrice) * lotSize * 100;
-        } else {
-          pnl = (entryPrice - candle.close) * lotSize * 100;
-        }
-      }
-      profit += pnl;
-
-      activePosList.push({
-        ticket: llmPos.ticket,
-        type: typeUpper,
-        entry_time: entryTs,
-        lot_size: lotSize,
-        entry_price: entryPrice,
-        current_price: isClosed ? exitPrice : candle.close,
-        sl: slPrice,
-        tp: tpPrice,
-        original_sl: llmPos.original_sl ?? slPrice,
-        original_tp: llmPos.original_tp ?? tpPrice,
-        sl_history: [llmPos.original_sl ?? slPrice, ...(slPrice !== (llmPos.original_sl ?? slPrice) ? [slPrice] : [])],
-        tp_history: [llmPos.original_tp ?? tpPrice, ...(tpPrice !== (llmPos.original_tp ?? tpPrice) ? [tpPrice] : [])],
-        close_reason: isClosed ? (statusText.includes("TP") ? "TP" : statusText.includes("SL") ? "SL" : null) : null,
-        status: statusText,
-        pnl: pnl,
-        be_trigger_price: null,
-        is_be_active: false,
-        tp_trigger_price: null,
-        is_tp_maxed: false,
-        is_closed: isClosed,
-        is_llm: true,
-        exit_time: exitTime,
-      });
-
-      overlayEntries.push({
-        type: llmPos.type,
-        entry_price: llmPos.entry_price,
-        sl: llmPos.sl,
-        tp: llmPos.tp,
-        profit: pnl,
-        entry_time_ts: entryTs,
-        exit_time_ts: isClosed ? exitTime : null,
-        atr: isAtrEnabled ? calculateATR(candles, entryTs, strategyParams.atr_period) : null,
-        atr_start_ts: isAtrEnabled ? entryTs - strategyParams.atr_period * 900 : null,
-        atr_end_ts: isAtrEnabled ? entryTs : null,
-      });
-    }
-  }
-
-  return {
-    runningProfit: profit,
-    tradeStats: { total, wins, losses, threeBrainExits },
-    activePositions: activePosList.sort((a, b) => getTimestampSeconds(b.entry_time) - getTimestampSeconds(a.entry_time)),
-    overlayEntries,
-  };
-}
+const EMPTY_TRADES: ReplayTrade[] = [];
+const EMPTY_POSITIONS: any[] = [];
+const AVAILABLE_YEARS = ["2020", "2021", "2022", "2023", "2024", "2025", "2026"];
 
 export default function ReplayTrades() {
   const { symbol } = useMt5Symbol();
@@ -2386,7 +194,10 @@ export default function ReplayTrades() {
   const liquidityLevelsPrimitiveRef = useRef<LiquidityLevelsPrimitive | null>(null);
   const candleTimeArrayRef = useRef<number[]>([]);
   const candleTimeMapRef = useRef<Map<number, ReplayCandle>>(new Map());
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rafIdRef = useRef<number | null>(null);
+  const isPlayingRef = useRef<boolean>(false);
+  const playbackIdxRef = useRef<number>(0);
+  const lastSyncedIdxRef = useRef<number>(0);
 
   // â”€â”€ Filter state
   const currentYear = new Date().getFullYear();
@@ -2408,7 +219,16 @@ export default function ReplayTrades() {
     step: "",
   });
 
-  const [hoveredInfo, setHoveredInfo] = useState<{
+  const legendRef = useRef<HTMLDivElement | null>(null);
+  const legendTimeRef = useRef<HTMLSpanElement | null>(null);
+  const legendOpenRef = useRef<HTMLSpanElement | null>(null);
+  const legendHighRef = useRef<HTMLSpanElement | null>(null);
+  const legendLowRef = useRef<HTMLSpanElement | null>(null);
+  const legendCloseRef = useRef<HTMLSpanElement | null>(null);
+  const legendPriceRef = useRef<HTMLSpanElement | null>(null);
+  const legendPriceWrapRef = useRef<HTMLSpanElement | null>(null);
+  const legendRafRef = useRef<number | null>(null);
+  const pendingLegendRef = useRef<{
     time: string | null;
     open: number | null;
     high: number | null;
@@ -2416,6 +236,69 @@ export default function ReplayTrades() {
     close: number | null;
     hoveredPrice: number | null;
   } | null>(null);
+
+  const scheduleLegendUpdate = useCallback((next: {
+    time: string | null;
+    open: number | null;
+    high: number | null;
+    low: number | null;
+    close: number | null;
+    hoveredPrice: number | null;
+  } | null) => {
+    pendingLegendRef.current = next;
+    if (legendRafRef.current !== null) return;
+    legendRafRef.current = requestAnimationFrame(() => {
+      legendRafRef.current = null;
+      const box = legendRef.current;
+      if (!box) return;
+      const info = pendingLegendRef.current;
+      if (!info) {
+        box.style.display = "none";
+        return;
+      }
+      box.style.display = "flex";
+      if (legendTimeRef.current) {
+        legendTimeRef.current.textContent = info.time ?? "";
+        legendTimeRef.current.style.display = info.time ? "" : "none";
+      }
+      const isBull = info.close !== null && info.open !== null && info.close >= info.open;
+      const ohlcClass = isBull ? "text-green-400" : "text-red-400";
+      if (legendOpenRef.current) {
+        legendOpenRef.current.textContent = info.open !== null ? info.open.toFixed(2) : "";
+        legendOpenRef.current.className = ohlcClass;
+        if (legendOpenRef.current.parentElement) {
+          legendOpenRef.current.parentElement.style.display = info.open !== null ? "" : "none";
+        }
+      }
+      if (legendHighRef.current) {
+        legendHighRef.current.textContent = info.high !== null ? info.high.toFixed(2) : "";
+        if (legendHighRef.current.parentElement) {
+          legendHighRef.current.parentElement.style.display = info.high !== null ? "" : "none";
+        }
+      }
+      if (legendLowRef.current) {
+        legendLowRef.current.textContent = info.low !== null ? info.low.toFixed(2) : "";
+        if (legendLowRef.current.parentElement) {
+          legendLowRef.current.parentElement.style.display = info.low !== null ? "" : "none";
+        }
+      }
+      if (legendCloseRef.current) {
+        legendCloseRef.current.textContent = info.close !== null ? info.close.toFixed(2) : "";
+        legendCloseRef.current.className = ohlcClass;
+        if (legendCloseRef.current.parentElement) {
+          legendCloseRef.current.parentElement.style.display = info.close !== null ? "" : "none";
+        }
+      }
+      if (legendPriceRef.current && legendPriceWrapRef.current) {
+        if (info.hoveredPrice !== null) {
+          legendPriceRef.current.textContent = info.hoveredPrice.toFixed(2);
+          legendPriceWrapRef.current.style.display = "";
+        } else {
+          legendPriceWrapRef.current.style.display = "none";
+        }
+      }
+    });
+  }, []);
 
   // â”€â”€ Playback state
   const [isPlaying, setIsPlaying] = useState(false);
@@ -2508,6 +391,8 @@ export default function ReplayTrades() {
   const strategyParamsRef = useRef<StrategyParams>(DEFAULT_STRATEGY_PARAMS);
   const activePlannerRef = useRef<PositionPlanner | null>(null);
   const currentIndexRef = useRef<number>(0);
+  const syncPlayheadFullRef = useRef<((idx: number, data: ReplayData) => void) | null>(null);
+  const fvgCacheRef = useRef(createFairValueGapCache());
 
   useEffect(() => {
     currentIndexRef.current = currentIndex;
@@ -2578,27 +463,31 @@ export default function ReplayTrades() {
 
   const isDraggingToolbarRef = useRef(false);
   const toolbarDragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const toolbarPosRef = useRef(toolbarPos);
+  toolbarPosRef.current = toolbarPos;
 
-  const handleToolbarMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleToolbarMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     isDraggingToolbarRef.current = true;
     toolbarDragOffsetRef.current = {
-      x: e.clientX - toolbarPos.x,
-      y: e.clientY - toolbarPos.y,
+      x: e.clientX - toolbarPosRef.current.x,
+      y: e.clientY - toolbarPosRef.current.y,
     };
     e.stopPropagation();
-  };
+  }, []);
 
   const isDraggingHudRef = useRef(false);
   const hudDragOffsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const hudCardPosRef = useRef(hudCardPos);
+  hudCardPosRef.current = hudCardPos;
 
-  const handleHudMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleHudMouseDown = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     isDraggingHudRef.current = true;
     hudDragOffsetRef.current = {
-      x: e.clientX - hudCardPos.x,
-      y: e.clientY - hudCardPos.y,
+      x: e.clientX - hudCardPosRef.current.x,
+      y: e.clientY - hudCardPosRef.current.y,
     };
     e.stopPropagation();
-  };
+  }, []);
 
   useEffect(() => {
     const handleGlobalMouseMove = (e: MouseEvent) => {
@@ -2625,10 +514,10 @@ export default function ReplayTrades() {
       window.removeEventListener("mousemove", handleGlobalMouseMove);
       window.removeEventListener("mouseup", handleGlobalMouseUp);
     };
-  }, [toolbarPos, hudCardPos]);
+  }, []);
 
   // â”€â”€ Position Planner Interactive Helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-  const updatePlannerEntry = (newEntry: number) => {
+  const updatePlannerEntry = useCallback((newEntry: number) => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const slDist = Math.abs(prev.entryPrice - prev.slPrice);
@@ -2642,9 +531,9 @@ export default function ReplayTrades() {
         tpPrice: newTP,
       };
     });
-  };
+  }, []);
 
-  const updatePlannerSLPrice = (newSL: number) => {
+  const updatePlannerSLPrice = useCallback((newSL: number) => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const slDist = Math.max(1, Math.abs(prev.entryPrice - newSL));
@@ -2663,9 +552,9 @@ export default function ReplayTrades() {
         lotSize: newLot,
       };
     });
-  };
+  }, []);
 
-  const adjustPlannerSLDistance = (deltaUsd: number) => {
+  const adjustPlannerSLDistance = useCallback((deltaUsd: number) => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const currentSlDist = Math.abs(prev.entryPrice - prev.slPrice);
@@ -2685,9 +574,9 @@ export default function ReplayTrades() {
         lotSize: newLot,
       };
     });
-  };
+  }, []);
 
-  const updatePlannerTPPrice = (newTP: number) => {
+  const updatePlannerTPPrice = useCallback((newTP: number) => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const slDist = Math.max(1, Math.abs(prev.entryPrice - prev.slPrice));
@@ -2700,9 +589,9 @@ export default function ReplayTrades() {
         riskRewardRatio: newRR,
       };
     });
-  };
+  }, []);
 
-  const adjustPlannerTPDistance = (deltaUsd: number) => {
+  const adjustPlannerTPDistance = useCallback((deltaUsd: number) => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const slDist = Math.max(1, Math.abs(prev.entryPrice - prev.slPrice));
@@ -2716,12 +605,13 @@ export default function ReplayTrades() {
         riskRewardRatio: newRR,
       };
     });
-  };
+  }, []);
 
-  const snapPlannerStructure = () => {
+  const snapPlannerStructure = useCallback(() => {
     setActivePlanner((prev) => {
-      if (!prev || !replayData) return prev;
-      const currentStructures = replayData.structures ?? [];
+      const currentReplayData = replayDataRef.current;
+      if (!prev || !currentReplayData) return prev;
+      const currentStructures = currentReplayData.structures ?? [];
       if (prev.type === "long") {
         const lastLL = getLastAcceptedLL(prev.entryTime, currentStructures);
         if (lastLL !== null) {
@@ -2751,9 +641,9 @@ export default function ReplayTrades() {
       }
       return prev;
     });
-  };
+  }, []);
 
-  const togglePlannerType = () => {
+  const togglePlannerType = useCallback(() => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const nextType = prev.type === "long" ? "short" : "long";
@@ -2768,13 +658,13 @@ export default function ReplayTrades() {
         tpPrice: newTP,
       };
     });
-  };
+  }, []);
 
-  const updatePlannerLot = (lot: number) => {
+  const updatePlannerLot = useCallback((lot: number) => {
     setActivePlanner((prev) => (prev ? { ...prev, lotSize: lot, isAutoRisk: false } : null));
-  };
+  }, []);
 
-  const updatePlannerRiskAmount = (riskUsd: number) => {
+  const updatePlannerRiskAmount = useCallback((riskUsd: number) => {
     setActivePlanner((prev) => {
       if (!prev) return null;
       const slDist = Math.max(1, Math.abs(prev.entryPrice - prev.slPrice));
@@ -2786,7 +676,7 @@ export default function ReplayTrades() {
         isAutoRisk: true,
       };
     });
-  };
+  }, []);
 
   // â”€â”€ Drag & Drop Position Lines & 2D Free Move on Chart Canvas â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const [dragMode, setDragMode] = useState<"none" | "tp" | "sl" | "entry" | "width" | "move">("none");
@@ -2870,6 +760,7 @@ export default function ReplayTrades() {
         if (isPlaying) stopPlayback();
         const newIdx = targetIdx + 1; // Include the selected candle
         setChartDataToIndex(newIdx, data);
+        currentIndexRef.current = newIdx;
         setCurrentIndex(newIdx);
         setIsCutMode(false);
         setCutHoverInfo(null);
@@ -3106,7 +997,7 @@ export default function ReplayTrades() {
   );
 
   const processedTradesMemo = useMemo(() => {
-    if (!replayData) return { executedTrades: [], rejectedTrades: [] };
+    if (!replayData) return { executedTrades: EMPTY_TRADES, rejectedTrades: EMPTY_TRADES };
     return getProcessedReplayTrades(
       replayData,
       replayData.structures,
@@ -3420,8 +1311,7 @@ export default function ReplayTrades() {
         }
       }
 
-      const m15Slice = (replayData.candles || []).slice(0, currentIndex);
-      const currentCandle = m15Slice[m15Slice.length - 1] || replayData.candles[0];
+      const currentCandle = currentIndex > 0 ? (replayData.candles[currentIndex - 1] || replayData.candles[0]) : replayData.candles[0];
       const anchorTs = new Date(currentCandle.time * 1000).toISOString();
 
       const m15Bars = (replayData.candles || []).slice(0, Math.max(currentIndex, 60)).map((c) => ({
@@ -3508,14 +1398,15 @@ export default function ReplayTrades() {
 
   // â”€â”€ LLM Trade Setup: execute the recommendation â”€â”€
   const executeLLMSetup = useCallback(() => {
-    if (!llmRecommendation) return;
+    const currentReplayData = replayDataRef.current;
+    const curIdx = currentIndexRef.current;
+    if (!llmRecommendation || !currentReplayData) return;
     const isTradeable = (llmRecommendation.signal === "BUY" || llmRecommendation.signal === "SELL") && (llmRecommendation.sl_price ?? llmRecommendation.sl ?? 0) > 0;
     if (!isTradeable) return;
-    if (!replayData) return;
 
     const rec = llmRecommendation;
-    const entryTs = currentIndex > 0 ? (replayData.candles[currentIndex - 1]?.time ?? 0) : (replayData.candles[0]?.time ?? 0);
-    const candleClose = currentIndex > 0 ? (replayData.candles[currentIndex - 1]?.close ?? 0) : (replayData.candles[0]?.close ?? 0);
+    const entryTs = curIdx > 0 ? (currentReplayData.candles[curIdx - 1]?.time ?? 0) : (currentReplayData.candles[0]?.time ?? 0);
+    const candleClose = curIdx > 0 ? (currentReplayData.candles[curIdx - 1]?.close ?? 0) : (currentReplayData.candles[0]?.close ?? 0);
     const entryPrice = rec.entry_price && rec.entry_price > 0 ? rec.entry_price : candleClose;
     const slPrice = rec.sl_price ?? rec.sl ?? 0;
     const tpPrice = rec.tp_price ?? rec.tp1 ?? 0;
@@ -3554,16 +1445,18 @@ export default function ReplayTrades() {
 
     console.log("âœ… LLM setup executed:", rec);
     setLlmRecommendation(null);
-  }, [llmRecommendation, replayData, currentIndex]);
+  }, [llmRecommendation]);
 
   // â”€â”€ LLM Trade Setup: reject or handle HOLD recommendation â”€â”€
   const rejectLLMSetup = useCallback((reason = "Ditolak oleh User") => {
-    if (!llmRecommendation || !replayData) {
+    const currentReplayData = replayDataRef.current;
+    const curIdx = currentIndexRef.current;
+    if (!llmRecommendation || !currentReplayData) {
       setLlmRecommendation(null);
       return;
     }
-    const entryTs = currentIndex > 0 ? (replayData.candles[currentIndex - 1]?.time ?? 0) : (replayData.candles[0]?.time ?? 0);
-    const entryPrice = currentIndex > 0 ? (replayData.candles[currentIndex - 1]?.close ?? 0) : (replayData.candles[0]?.close ?? 0);
+    const entryTs = curIdx > 0 ? (currentReplayData.candles[curIdx - 1]?.time ?? 0) : (currentReplayData.candles[0]?.time ?? 0);
+    const entryPrice = curIdx > 0 ? (currentReplayData.candles[curIdx - 1]?.close ?? 0) : (currentReplayData.candles[0]?.close ?? 0);
     const rec = llmRecommendation;
 
     const rejectedPos = {
@@ -3596,7 +1489,7 @@ export default function ReplayTrades() {
 
     console.log("âŒ LLM setup rejected:", rejectedPos);
     setLlmRecommendation(null);
-  }, [llmRecommendation, replayData, currentIndex]);
+  }, [llmRecommendation]);
 
   // â”€â”€ Auto-trigger LLM Trade Setup on CHoCH & BOS â”€â”€
   const processedLLMEventsRef = useRef<Set<number>>(new Set());
@@ -3653,7 +1546,6 @@ export default function ReplayTrades() {
   const [modalTitle, setModalTitle] = useState("");
   const [isLoadingTrades, setIsLoadingTrades] = useState(false);
   const [selectedMonthTrades, setSelectedMonthTrades] = useState<any[]>([]);
-  const availableYears = ["2020", "2021", "2022", "2023", "2024", "2025", "2026"];
 
   // â”€â”€ Session Zones â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
   const sessionFromDate = `${yearFrom}-${String(monthFrom).padStart(2, "0")}-01`;
@@ -3677,21 +1569,37 @@ export default function ReplayTrades() {
   }, [sessionZonesData, activeTimeframe, replayData]);
 
   const stopPlayback = useCallback(() => {
-    if (timerRef.current) {
-      clearInterval(timerRef.current);
-      timerRef.current = null;
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
     }
+    isPlayingRef.current = false;
     setIsPlaying(false);
     cancelLLMSetup();
   }, [cancelLLMSetup]);
 
+  const pausePlayback = useCallback(() => {
+    stopPlayback();
+    const data = replayDataRef.current;
+    const idx = playbackIdxRef.current;
+    if (data && idx > 0 && idx !== lastSyncedIdxRef.current) {
+      syncPlayheadFullRef.current?.(idx - 1, data);
+      lastSyncedIdxRef.current = idx;
+      currentIndexRef.current = idx;
+      setCurrentIndex(idx);
+    }
+  }, [stopPlayback]);
+
   const handleStop = useCallback(() => {
     stopPlayback();
     cancelLLMSetup();
+    playbackIdxRef.current = 0;
+    lastSyncedIdxRef.current = 0;
+    currentIndexRef.current = 0;
     setCurrentIndex(0);
     setRunningProfit(0);
     setTradeStats({ total: 0, wins: 0, losses: 0 });
-    setActivePositions([]);
+    setActivePositions(EMPTY_POSITIONS);
     setLiquidityManualCloses({});
     liquiditySnapshotCacheRef.current.clear();
     liquidityStrategySnapshotRef.current.clear();
@@ -3893,7 +1801,7 @@ export default function ReplayTrades() {
       liquidityLevelsPrimitiveRef.current?.setHoveredPoint(param.point ?? null);
 
       if (!param.time || !param.point || !candleSeriesRef.current) {
-        setHoveredInfo(null);
+        scheduleLegendUpdate(null);
         return;
       }
 
@@ -3913,7 +1821,7 @@ export default function ReplayTrades() {
           }
         }
 
-        setHoveredInfo({
+        scheduleLegendUpdate({
           time: timeStr,
           open: candleData.open ?? null,
           high: candleData.high ?? null,
@@ -3922,7 +1830,7 @@ export default function ReplayTrades() {
           hoveredPrice: price ?? null,
         });
       } else {
-        setHoveredInfo({
+        scheduleLegendUpdate({
           time: null,
           open: null,
           high: null,
@@ -4013,10 +1921,13 @@ export default function ReplayTrades() {
     setAllReplayData({});
     allReplayDataRef.current = {};
     setLoadError(null);
+    playbackIdxRef.current = 0;
+    lastSyncedIdxRef.current = 0;
+    currentIndexRef.current = 0;
     setCurrentIndex(0);
     setRunningProfit(0);
     setTradeStats({ total: 0, wins: 0, losses: 0 });
-    setActivePositions([]);
+    setActivePositions(EMPTY_POSITIONS);
     setLiquidityManualCloses({});
     liquiditySnapshotCacheRef.current.clear();
     liquidityStrategySnapshotRef.current.clear();
@@ -4146,8 +2057,14 @@ export default function ReplayTrades() {
     );
 
     setRunningProfit(processed.runningProfit);
-    setTradeStats(processed.tradeStats);
-    setActivePositions(processed.activePositions);
+    setTradeStats((prev) =>
+      prev.total === processed.tradeStats.total
+        && prev.wins === processed.tradeStats.wins
+        && prev.losses === processed.tradeStats.losses
+        ? prev
+        : processed.tradeStats
+    );
+    setActivePositions((prev) => preserveUnchangedClosedPositions(prev, processed.activePositions));
 
     if (tradesPrimitiveRef.current && candle) {
       tradesPrimitiveRef.current.setLastCandleTime(candle.time);
@@ -4197,7 +2114,7 @@ export default function ReplayTrades() {
       fvgPrimitiveRef.current.setVisible(strategyParams.show_fvg);
       fvgPrimitiveRef.current.setLastCandleTime(candle.time);
       fvgPrimitiveRef.current.setZones(strategyParams.show_fvg
-        ? calculateFairValueGaps(replayData.candles, candle.time, timeframe)
+        ? getCachedFairValueGaps(fvgCacheRef.current, replayData.candles, candle.time, timeframe)
         : []);
     }
 
@@ -4238,6 +2155,9 @@ export default function ReplayTrades() {
   const setChartDataToIndex = useCallback((targetIdx: number, data: ReplayData) => {
     if (!data) return;
     const limit = Math.min(targetIdx, data.candles.length);
+    playbackIdxRef.current = limit;
+    lastSyncedIdxRef.current = limit;
+    currentIndexRef.current = limit;
     
     // 1. Prepare candles array
     const chartCandles = data.candles.slice(0, limit).map(c => ({
@@ -4333,7 +2253,7 @@ export default function ReplayTrades() {
         fvgPrimitiveRef.current.setVisible(strategyParams.show_fvg);
         fvgPrimitiveRef.current.setLastCandleTime(lastCandle.time);
         fvgPrimitiveRef.current.setZones(strategyParams.show_fvg
-          ? calculateFairValueGaps(data.candles, lastCandle.time, timeframe)
+          ? getCachedFairValueGaps(fvgCacheRef.current, data.candles, lastCandle.time, timeframe)
           : []);
       }
 
@@ -4348,7 +2268,7 @@ export default function ReplayTrades() {
         const isVisible = isPdhPdlActive || isPwhPwlActive || isSessionHlActive;
         liquidityLevelsPrimitiveRef.current.setVisible(isVisible);
         if (isVisible && lastCandle) {
-          liquidityLevelsPrimitiveRef.current.setCandleTimes(data.candles.slice(0, limit).map(c => c.time));
+          liquidityLevelsPrimitiveRef.current.setCandleTimes(chartCandles.map(c => c.time));
           sessionZonesPrimitiveRef.current?.setCandleTimes(data.candles.map(c => c.time));
           const allLevels: LiquidityLevelItem[] = [];
           if (isPdhPdlActive) {
@@ -4394,10 +2314,13 @@ export default function ReplayTrades() {
     if (isPlaying) stopPlayback();
     setIsLoading(true);
     setLoadError(null);
+    playbackIdxRef.current = 0;
+    lastSyncedIdxRef.current = 0;
+    currentIndexRef.current = 0;
     setCurrentIndex(0);
     setRunningProfit(0);
     setTradeStats({ total: 0, wins: 0, losses: 0 });
-    setActivePositions([]);
+    setActivePositions(EMPTY_POSITIONS);
     setLiquidityManualCloses({});
     liquiditySnapshotCacheRef.current.clear();
     liquidityStrategySnapshotRef.current.clear();
@@ -4510,12 +2433,13 @@ export default function ReplayTrades() {
   }, [yearFrom, monthFrom, yearTo, monthTo, isPlaying, activeTimeframe, symbol]);
 
   const handleTimeframeChange = useCallback(async (tf: string) => {
-    if (isPlaying) stopPlayback();
+    if (isPlaying) pausePlayback();
 
+    const effectiveIndex = Math.max(currentIndexRef.current, playbackIdxRef.current);
     const currentData = replayData;
     let targetTime = 0;
     if (currentData && currentData.candles.length > 0) {
-      const activeCandle = currentData.candles[Math.max(0, currentIndex - 1)];
+      const activeCandle = currentData.candles[Math.max(0, effectiveIndex - 1)];
       if (activeCandle) {
         targetTime = activeCandle.time;
       }
@@ -4563,14 +2487,129 @@ export default function ReplayTrades() {
       setChartDataToIndex(newIndex, newData);
       setCurrentIndex(newIndex);
     }
-  }, [isPlaying, replayData, currentIndex, allReplayData, setChartDataToIndex, stopPlayback, yearFrom, monthFrom, yearTo, monthTo]);
+  }, [isPlaying, replayData, allReplayData, setChartDataToIndex, pausePlayback, yearFrom, monthFrom, yearTo, monthTo]);
+
+  const replayMonthlySummary = useMemo(() => {
+    if (!replayData || replayData.candles.length === 0) return null;
+    const endCandle = replayData.candles[replayData.candles.length - 1];
+    const processed = processTradesForPlayhead(
+      processedTradesMemo.executedTrades,
+      processedTradesMemo.rejectedTrades,
+      llmPositions,
+      endCandle,
+      replayData.candles,
+      replayData.structures,
+      strategyParams,
+      positionManagementMode,
+      liquidityManualCloses,
+      positionManagementMode === "liquidity" ? liquidityStrategySnapshotRef.current : new Map(),
+      threeBrainConfig,
+      continuationObserverEnabled,
+      exitTargetObserverEnabled,
+      useLLMSetup,
+      activePlanner,
+    );
+
+    const buckets = new Map<string, {
+      year: number;
+      month_num: number;
+      month: string;
+      month_label: string;
+      trades: number;
+      executed_trades: number;
+      winning_trades: number;
+      losing_trades: number;
+      profit: number;
+      loss: number;
+      net_profit: number;
+      win_rate: number;
+    }>();
+    const tradesByMonth = new Map<string, any[]>();
+
+    for (const pos of processed.activePositions) {
+      if (pos.is_rejected) continue;
+      const ts = pos.is_closed && pos.exit_time ? pos.exit_time : pos.entry_time;
+      if (!ts) continue;
+      const d = new Date(ts * 1000);
+      const year = d.getUTCFullYear();
+      const monthNum = d.getUTCMonth() + 1;
+      const key = `${year}-${monthNum}`;
+      const monthName = MONTHS[monthNum - 1] ?? `M${monthNum}`;
+      const monthLabel = `${monthName.slice(0, 3)} ${year}`;
+
+      let bucket = buckets.get(key);
+      if (!bucket) {
+        bucket = {
+          year,
+          month_num: monthNum,
+          month: monthName,
+          month_label: monthLabel,
+          trades: 0,
+          executed_trades: 0,
+          winning_trades: 0,
+          losing_trades: 0,
+          profit: 0,
+          loss: 0,
+          net_profit: 0,
+          win_rate: 0,
+        };
+        buckets.set(key, bucket);
+      }
+
+      const pnl = Number(pos.pnl ?? 0);
+      bucket.trades += 1;
+      bucket.executed_trades += 1;
+      if (pnl > 0) {
+        bucket.winning_trades += 1;
+        bucket.profit += pnl;
+      } else if (pnl < 0) {
+        bucket.losing_trades += 1;
+        bucket.loss += pnl;
+      }
+      bucket.net_profit += pnl;
+
+      const list = tradesByMonth.get(key) ?? [];
+      list.push({
+        ticket: pos.ticket,
+        type: String(pos.type ?? "").toUpperCase(),
+        lot_size: pos.lot_size ?? 0,
+        entry_price: pos.entry_price ?? 0,
+        sl: pos.sl ?? null,
+        tp: pos.tp ?? null,
+        exit_price: pos.exit_price ?? pos.current_price ?? 0,
+        net_profit: pnl,
+        entry_time: formatMT5Time(pos.entry_time),
+        exit_time: formatMT5Time(pos.exit_time ?? endCandle.time),
+        is_replay_simulated: true,
+      });
+      tradesByMonth.set(key, list);
+    }
+
+    const rows = Array.from(buckets.values())
+      .map((b) => ({
+        ...b,
+        profit: Number(b.profit.toFixed(2)),
+        loss: Number(b.loss.toFixed(2)),
+        net_profit: Number(b.net_profit.toFixed(2)),
+        win_rate: b.executed_trades > 0 ? (b.winning_trades / b.executed_trades) * 100 : 0,
+      }))
+      .sort((a, b) => a.year !== b.year ? a.year - b.year : a.month_num - b.month_num);
+
+    return { rows, tradesByMonth };
+  }, [replayData, processedTradesMemo, llmPositions, strategyParams, positionManagementMode, liquidityManualCloses, threeBrainConfig, continuationObserverEnabled, exitTargetObserverEnabled, useLLMSetup, activePlanner]);
 
   const handleMonthRowClick = useCallback(async (year: number, monthNum: number, monthLabel: string) => {
-    setIsLoadingTrades(true);
     setModalTitle(monthLabel);
     setIsModalOpen(true);
     setSelectedMonthTrades([]);
 
+    if (replayMonthlySummary) {
+      setIsLoadingTrades(false);
+      setSelectedMonthTrades(replayMonthlySummary.tradesByMonth.get(`${year}-${monthNum}`) ?? []);
+      return;
+    }
+
+    setIsLoadingTrades(true);
     try {
       const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
       const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?year=${year}&month=${monthNum}`);
@@ -4583,41 +2622,13 @@ export default function ReplayTrades() {
     } finally {
       setIsLoadingTrades(false);
     }
-  }, []);
+  }, [replayMonthlySummary]);
 
-  // â”€â”€ Advance one candle â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  // ── Advance one candle ────────────────────────────────────────────────────
 
-  const advanceCandle = useCallback((idx: number, data: ReplayData, isBatchIntermediate: boolean = false) => {
-    if (idx >= data.candles.length) return idx;
-
+  const syncPlayheadFull = useCallback((idx: number, data: ReplayData) => {
+    if (idx < 0 || idx >= data.candles.length) return;
     const candle = data.candles[idx];
-
-    // Add candle
-    candleSeriesRef.current?.update({
-      time: candle.time as any,
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close,
-    });
-
-    // Add EMA200
-    if (candle.ema200 !== null) {
-      emaSeriesRef.current?.update({ time: candle.time as any, value: candle.ema200 });
-    }
-    const ma20 = getSimpleMovingAverage(data.candles, idx, 20);
-    if (ma20 !== null) {
-      ma20SeriesRef.current?.update({ time: candle.time as any, value: ma20 });
-    }
-    const ma50 = getSimpleMovingAverage(data.candles, idx, 50);
-    if (ma50 !== null) {
-      ma50SeriesRef.current?.update({ time: candle.time as any, value: ma50 });
-    }
-
-    // Skip heavy overlay recalculation & state update for intermediate ticks during high speed batches
-    if (isBatchIntermediate) {
-      return idx + 1;
-    }
 
     // Update structure lines (strictly single highest HH and lowest LL per active leg)
     // Sembunyikan visual market structure di timeframe D1 dan W1
@@ -4676,7 +2687,7 @@ export default function ReplayTrades() {
       fvgPrimitiveRef.current.setVisible(strategyParams.show_fvg);
       fvgPrimitiveRef.current.setLastCandleTime(candle.time);
       fvgPrimitiveRef.current.setZones(strategyParams.show_fvg
-        ? calculateFairValueGaps(data.candles, candle.time, timeframe)
+        ? getCachedFairValueGaps(fvgCacheRef.current, data.candles, candle.time, timeframe)
         : []);
     }
 
@@ -4734,8 +2745,14 @@ export default function ReplayTrades() {
     );
 
     setRunningProfit(processed.runningProfit);
-    setTradeStats(processed.tradeStats);
-    setActivePositions(processed.activePositions);
+    setTradeStats((prev) =>
+      prev.total === processed.tradeStats.total
+        && prev.wins === processed.tradeStats.wins
+        && prev.losses === processed.tradeStats.losses
+        ? prev
+        : processed.tradeStats
+    );
+    setActivePositions((prev) => preserveUnchangedClosedPositions(prev, processed.activePositions));
 
     if (tradesPrimitiveRef.current) {
       tradesPrimitiveRef.current.setLastCandleTime(candle.time);
@@ -4746,38 +2763,123 @@ export default function ReplayTrades() {
     if (chartRef.current) {
       followReplayPlayhead(chartRef.current, isAutoFollowEnabledRef.current);
     }
+  }, [strategyParams, processedTradesMemo, llmPositions, useLLMSetup, activePlanner, activeTimeframe, positionManagementMode, liquidityManualCloses, threeBrainConfig, continuationObserverEnabled, exitTargetObserverEnabled, allReplayData.D1?.candles, allReplayData.W1?.candles]);
 
+  syncPlayheadFullRef.current = syncPlayheadFull;
+
+  const advanceCandle = useCallback((idx: number, data: ReplayData, isBatchIntermediate: boolean = false) => {
+    if (idx >= data.candles.length) return idx;
+
+    const candle = data.candles[idx];
+
+    // Add candle
+    candleSeriesRef.current?.update({
+      time: candle.time as any,
+      open: candle.open,
+      high: candle.high,
+      low: candle.low,
+      close: candle.close,
+    });
+
+    // Add EMA200
+    if (candle.ema200 !== null) {
+      emaSeriesRef.current?.update({ time: candle.time as any, value: candle.ema200 });
+    }
+    const ma20 = getSimpleMovingAverage(data.candles, idx, 20);
+    if (ma20 !== null) {
+      ma20SeriesRef.current?.update({ time: candle.time as any, value: ma20 });
+    }
+    const ma50 = getSimpleMovingAverage(data.candles, idx, 50);
+    if (ma50 !== null) {
+      ma50SeriesRef.current?.update({ time: candle.time as any, value: ma50 });
+    }
+
+    // Skip heavy overlay recalculation & state update for intermediate ticks during high speed batches
+    if (isBatchIntermediate) {
+      return idx + 1;
+    }
+
+    syncPlayheadFullRef.current?.(idx, data);
     return idx + 1;
-  }, [strategyParams, processedTradesMemo, llmPositions, useLLMSetup, activePlanner, activeTimeframe, positionManagementMode, liquidityManualCloses, threeBrainConfig, continuationObserverEnabled, exitTargetObserverEnabled]);
+  }, []);
 
-  // â”€â”€ Playback controls (continued) â”€â”€
+  // ── Playback controls (continued) ──
 
   const startPlayback = useCallback(() => {
-    if (!replayData || currentIndex >= replayData.candles.length) return;
+    const data = replayDataRef.current;
+    const startIdx = currentIndexRef.current;
+    if (!data || startIdx >= data.candles.length) return;
+
+    if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
+    }
+
+    isPlayingRef.current = true;
     setIsPlaying(true);
 
-    let idx = currentIndex;
-    const batchSize = speed === "1000x" ? 50 : speed === "100x" ? 10 : speed === "50x" ? 5 : 1;
-    const intervalMs = speed === "1000x" ? 20 : speed === "100x" ? 20 : speed === "50x" ? 25 : (SPEED_MAP[speed] || 50);
+    let idx = startIdx;
+    playbackIdxRef.current = idx;
+    lastSyncedIdxRef.current = idx;
 
-    timerRef.current = setInterval(() => {
-      if (idx >= replayData.candles.length) {
-        clearInterval(timerRef.current!);
-        timerRef.current = null;
+    const speedConfig = getPlaybackSpeedConfig(speed, SPEED_MAP);
+    let lastFrameMs = performance.now();
+    let accumulatorMs = 0;
+    let lastHeavySyncMs = lastFrameMs;
+
+    const tick = (now: number) => {
+      if (!isPlayingRef.current || rafIdRef.current === null) return;
+
+      const deltaMs = now - lastFrameMs;
+      lastFrameMs = now;
+
+      const step = computePlaybackFrameStep({
+        deltaMs,
+        accumulatorMs,
+        msPerBar: speedConfig.msPerBar,
+        isHighSpeed: speedConfig.isHighSpeed,
+        currentIndex: idx,
+        totalCandles: data.candles.length,
+        nowMs: now,
+        lastHeavySyncMs,
+      });
+      accumulatorMs = step.nextAccumulatorMs;
+
+      if (step.stepCount > 0) {
+        for (let b = 0; b < step.stepCount && idx < data.candles.length; b++) {
+          const isLastInFrame = b === step.stepCount - 1;
+          const isIntermediate = !(isLastInFrame && step.shouldFullSync);
+          idx = advanceCandle(idx, data, isIntermediate);
+        }
+        playbackIdxRef.current = idx;
+
+        if (step.shouldFullSync) {
+          lastHeavySyncMs = now;
+          lastSyncedIdxRef.current = idx;
+          currentIndexRef.current = idx;
+          setCurrentIndex(idx);
+        }
+      }
+
+      if (idx >= data.candles.length) {
+        rafIdRef.current = null;
+        isPlayingRef.current = false;
         setIsPlaying(false);
         return;
       }
-      for (let b = 0; b < batchSize && idx < replayData.candles.length; b++) {
-        const isIntermediate = b < batchSize - 1 && (idx + 1) < replayData.candles.length;
-        idx = advanceCandle(idx, replayData, isIntermediate);
-      }
-      setCurrentIndex(idx);
-    }, intervalMs);
-  }, [replayData, currentIndex, speed, advanceCandle]);
+
+      rafIdRef.current = requestAnimationFrame(tick);
+    };
+
+    rafIdRef.current = requestAnimationFrame(tick);
+  }, [speed, advanceCandle]);
 
   const handleNext = useCallback(() => {
     if (!replayData || currentIndex >= replayData.candles.length) return;
     const next = advanceCandle(currentIndex, replayData);
+    playbackIdxRef.current = next;
+    lastSyncedIdxRef.current = next;
+    currentIndexRef.current = next;
     setCurrentIndex(next);
   }, [replayData, currentIndex, advanceCandle]);
 
@@ -4788,12 +2890,11 @@ export default function ReplayTrades() {
     setCurrentIndex(prev);
   }, [replayData, currentIndex, setChartDataToIndex]);
 
-  // Re-start timer when speed changes while playing
+  // Re-start rAF playback synchronously when speed changes while playing
   useEffect(() => {
-    if (isPlaying) {
-      stopPlayback();
-      // Brief delay so state settles
-      setTimeout(() => startPlayback(), 50);
+    if (isPlayingRef.current) {
+      pausePlayback();
+      startPlayback();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speed]);
@@ -4980,7 +3081,7 @@ export default function ReplayTrades() {
     if (liquidityTargetToggles.session) {
       const replaySeconds = TIMEFRAME_SECONDS[replayData.meta.timeframe.toUpperCase()] ?? TIMEFRAME_SECONDS.M15;
       const closedReplayCandles = replayData.candles.filter((item) => item.time + replaySeconds <= playheadTime);
-      const candleAtTime = closedReplayCandles.at(-1) ?? null;
+      const candleAtTime = closedReplayCandles[closedReplayCandles.length - 1] ?? null;
       if (candleAtTime) {
         for (const level of calculateSessionLiquidityLevels(candleAtTime, closedReplayCandles)) {
           if (level.endTime > playheadTime) continue;
@@ -5054,7 +3155,7 @@ export default function ReplayTrades() {
   }, [positionManagementMode, currentCandle]);
 
   const probabilitySnapshot = useMemo(() => {
-    if (!replayData || !currentCandle || currentIndex <= 0) return null;
+    if (!strategyParams.show_probability_radar || !replayData || !currentCandle || currentIndex <= 0) return null;
 
     const playheadTime = currentCandle.time;
     const currentPrice = currentCandle.close;
@@ -5305,8 +3406,59 @@ export default function ReplayTrades() {
   const initialBalance = strategyParams.initial_balance ?? INITIAL_BALANCE;
   const currentEquity = initialBalance + runningProfit;
 
-  const handleExportCSV = useCallback(() => {
-    if (!replayData || !replayData.candles.length) return;
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [isSavingMinio, setIsSavingMinio] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+  const handleExportCSVRef = useRef<() => { csvText: string; filename: string; metadata: Record<string, unknown> } | null>(null);
+
+  useEffect(() => {
+    if (!isExportMenuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setIsExportMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [isExportMenuOpen]);
+
+  const buildExportCSV = useCallback(() => {
+    if (!replayData || !replayData.candles.length) return null;
+
+    const tfLabel = replayData.meta.timeframe || "M15";
+    const nowUtc = new Date();
+    const pad2 = (n: number) => String(n).padStart(2, "0");
+    const stampUtc = `${nowUtc.getUTCFullYear()}${pad2(nowUtc.getUTCMonth() + 1)}${pad2(nowUtc.getUTCDate())}_${pad2(nowUtc.getUTCHours())}${pad2(nowUtc.getUTCMinutes())}${pad2(nowUtc.getUTCSeconds())}`;
+    const fromTag = `${yearFrom}-${pad2(monthFrom)}`;
+    const toTag = `${yearTo}-${pad2(monthTo)}`;
+    const runId = `Replay_${symbol}_${tfLabel}_${fromTag}_${toTag}_${positionManagementMode}_${stampUtc}`;
+    const decisionEngineLabel = useLLMSetup || decisionEngine === "llm" ? "llm" : "rule";
+    const activeFilters = [
+      entryFilterParams.entry_choch ? "CHOCH" : "",
+      entryFilterParams.entry_bos ? "BOS" : "",
+      entryFilterParams.h1_ema200_filter ? "H1" : "",
+      entryFilterParams.h4_ema_filter ? "H4" : "",
+      entryFilterParams.ema_slope_filter ? "SLOPE" : "",
+      entryFilterParams.body_ratio_filter ? "BR" : "",
+      entryFilterParams.session_filter ? "SESS" : "",
+      entryFilterParams.ema_stretch_filter ? "STRETCH" : "",
+      entryFilterParams.bos_cycle_filter ? `BOS${entryFilterParams.max_bos_cycle}` : "",
+    ].filter(Boolean).join("|");
+    const buildSetupCols = (p: typeof strategyParams, ratioVal: number) => [
+      runId,
+      positionManagementMode,
+      decisionEngineLabel,
+      ratioVal.toFixed(4),
+      (p.use_price_ratio_scaling ? p.base_reference_price : 0).toFixed(2),
+      p.lot_override.toFixed(2),
+      p.initial_tp_dist,
+      `${p.min_sl_dist}/${p.max_sl_dist}`,
+      p.sl_safety_buffer,
+      p.trailing_distance,
+      `${p.tp_trigger}/${p.tp_ekspansi}/${p.max_ekspansi}`,
+      p.force_24h_close ? "YES" : "NO",
+      activeFilters,
+    ];
 
     const headers = [
       "Ticket", "Symbol", "Type", "EntryStructure", "CloseType", "EntryPrice", "ExitPrice",
@@ -5321,10 +3473,16 @@ export default function ReplayTrades() {
       "TrailingModified", "TrailingCount",
       "TPExpanded", "TPExpandCount",
       "MaxFavorablePoints", "MaxAdversePoints",
-      "CloseReason"
+      "CloseReason",
+      "RunId", "ExecutionMode", "DecisionEngine", "PriceRatio", "BaseRefPrice",
+      "LotOverride", "InitialTpDist", "MinMaxSlDist", "SlSafetyBuffer",
+      "TrailingDistance", "TpTriggerExpand", "Force24hClose", "ActiveFilters"
     ];
 
     const rows: string[] = [headers.join(",")];
+    let execWins = 0;
+    let execLosses = 0;
+    let execNetSum = 0;
 
     const m15Data = allReplayData.M15 ?? (replayData.meta.timeframe === "M15" ? replayData : null);
     const h1Data = allReplayData.H1 ?? (replayData.meta.timeframe === "H1" ? replayData : null);
@@ -5353,12 +3511,14 @@ export default function ReplayTrades() {
         ? liquidityStrategySnapshotRef.current.get(liquidityTradeKey(t.ticket, entryTs)) ?? strategyParams
         : strategyParams;
       const actualLot = getActualLotSize(t);
-      const baseLot = exportStrategyParams.lot_override > 0 ? exportStrategyParams.lot_override : actualLot;
+      const hasCustomLot = exportStrategyParams.lot_override > 0;
+      const baseLot = hasCustomLot ? exportStrategyParams.lot_override : actualLot;
       const entryPriceVal = t.entry_price ?? 0;
       const ratio = (exportStrategyParams.use_price_ratio_scaling && exportStrategyParams.base_reference_price > 0 && entryPriceVal > 0)
         ? entryPriceVal / exportStrategyParams.base_reference_price
         : 1.0;
-      const lotSize = exportStrategyParams.use_price_ratio_scaling
+      // MT5 actualLot is already price-ratio scaled; only scale when user sets a custom lot_override.
+      const lotSize = hasCustomLot && exportStrategyParams.use_price_ratio_scaling
         ? Math.max(0.01, Number((baseLot / ratio).toFixed(2)))
         : baseLot;
 
@@ -5400,7 +3560,8 @@ export default function ReplayTrades() {
       } else {
         grossProfit = Number(((entryPriceVal - exitPrice) * lotSize * 100).toFixed(2));
       }
-      netProfit = Number((grossProfit - spreadCost - commission + swap).toFixed(2));
+      // MT5 Net_Profit = Gross + Swap - Commission (spread is already inside Bid/Ask fill prices).
+      netProfit = Number((grossProfit - commission + swap).toFixed(2));
 
       // Structure info
       const { latestType, bosCycle } = getEntryStructureInfo(entryTs, replayData.structures, t.type);
@@ -5476,8 +3637,12 @@ export default function ReplayTrades() {
         tpExpandCount,
         dynamicLevels.maxFavorablePoints || 0,
         dynamicLevels.maxAdversePoints || 0,
-        dynamicLevels.closeReason || (isClosed ? closeType : "")
+        dynamicLevels.closeReason || (isClosed ? closeType : ""),
+        ...buildSetupCols(exportStrategyParams, ratio),
       ];
+      if (netProfit > 0) execWins++;
+      else if (netProfit < 0) execLosses++;
+      execNetSum += netProfit;
       rows.push(row.join(","));
     }
 
@@ -5530,37 +3695,107 @@ export default function ReplayTrades() {
         0,
         0,
         0,
-        `"${(r.reject_reason || "FILTER_REJECTED").replace(/"/g, '""')}"`
+        `"${(r.reject_reason || "FILTER_REJECTED").replace(/"/g, '""')}"`,
+        ...buildSetupCols(
+          strategyParams,
+          strategyParams.use_price_ratio_scaling && strategyParams.base_reference_price > 0 && entryPriceVal > 0
+            ? entryPriceVal / strategyParams.base_reference_price
+            : 1.0,
+        ),
       ];
       rows.push(row.join(","));
     }
 
-    // Trigger browser download
-    const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(rows.join("\n"));
+    const firstCandle = replayData.candles[0];
+    const lastCandle = replayData.candles[replayData.candles.length - 1];
+    const totalExec = executedTrades.length;
+    const netRounded = Number(execNetSum.toFixed(2));
+    const metadata = {
+      run_id: runId,
+      created_at_utc: nowUtc.toISOString(),
+      symbol,
+      timeframe: tfLabel,
+      date_range: {
+        year_from: yearFrom,
+        month_from: monthFrom,
+        year_to: yearTo,
+        month_to: monthTo,
+        first_candle_utc: firstCandle ? formatMT5Time(firstCandle.time) : "",
+        last_candle_utc: lastCandle ? formatMT5Time(lastCandle.time) : "",
+        total_candles: replayData.candles.length,
+      },
+      execution: {
+        mode: positionManagementMode,
+        decision_engine: decisionEngineLabel,
+        use_llm_setup: useLLMSetup,
+        continuation_observer_enabled: continuationObserverEnabled,
+        exit_target_observer_enabled: exitTargetObserverEnabled,
+      },
+      entry_filter_params: { ...entryFilterParams },
+      strategy_params: { ...strategyParams },
+      three_brain_config: { ...threeBrainConfig },
+      summary: {
+        total_rows: totalExec + rejectedTrades.length,
+        executed_trades: totalExec,
+        rejected_trades: rejectedTrades.length,
+        wins: execWins,
+        losses: execLosses,
+        win_rate_pct: totalExec > 0 ? Number(((execWins / totalExec) * 100).toFixed(2)) : 0,
+        net_profit: netRounded,
+        final_balance: Number((strategyParams.initial_balance + netRounded).toFixed(2)),
+      },
+    };
+
+    const filename = `${runId}.csv`;
+    const csvText = rows.join("\n");
+    return { csvText, filename, metadata };
+  }, [replayData, allReplayData, entryFilterParams, strategyParams, useLLMSetup, decisionEngine, positionManagementMode, liquidityManualCloses, threeBrainConfig, continuationObserverEnabled, exitTargetObserverEnabled, yearFrom, monthFrom, yearTo, monthTo, symbol]);
+
+  handleExportCSVRef.current = buildExportCSV;
+
+  const handleExportCSV = useCallback(() => {
+    const built = buildExportCSV();
+    if (!built) return;
+    const csvContent = "data:text/csv;charset=utf-8," + encodeURIComponent(built.csvText);
     const downloadAnchor = document.createElement("a");
-
-    // Penamaan file dinamis sesuai rentang tanggal data yang difilter (bukan tanggal hari ini)
-    let exportDateStr = "";
-    if (replayData.candles && replayData.candles.length > 0) {
-      const lastCandle = replayData.candles[replayData.candles.length - 1];
-      const lastDate = new Date(lastCandle.time * 1000);
-      const yyyy = lastDate.getUTCFullYear();
-      const mm = String(lastDate.getUTCMonth() + 1).padStart(2, "0");
-      const dd = String(lastDate.getUTCDate()).padStart(2, "0");
-      exportDateStr = `${yyyy}-${mm}-${dd}`;
-    } else if (yearFrom === yearTo) {
-      const mm = String(monthTo).padStart(2, "0");
-      exportDateStr = `${yearTo}-${mm}`;
-    } else {
-      exportDateStr = `${yearFrom}_${yearTo}`;
-    }
-
     downloadAnchor.setAttribute("href", csvContent);
-    downloadAnchor.setAttribute("download", `Backtest_Results_${symbol}_${exportDateStr}-replay.csv`);
+    downloadAnchor.setAttribute("download", built.filename);
     document.body.appendChild(downloadAnchor);
     downloadAnchor.click();
     downloadAnchor.remove();
-  }, [replayData, allReplayData, entryFilterParams, strategyParams, useLLMSetup, decisionEngine, positionManagementMode, liquidityManualCloses, threeBrainConfig, continuationObserverEnabled, exitTargetObserverEnabled, yearFrom, monthFrom, yearTo, monthTo]);
+    setIsExportMenuOpen(false);
+  }, [buildExportCSV]);
+
+  const handleSaveToMinIO = useCallback(async () => {
+    const built = buildExportCSV();
+    if (!built || isSavingMinio) return;
+    setIsSavingMinio(true);
+    try {
+      const res = await fetch(`${BASE_URL}/trading/replay/save-minio`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          symbol,
+          filename: built.filename,
+          csv_content: built.csvText,
+          metadata: built.metadata,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data?.detail || `HTTP ${res.status}`);
+      }
+      setIsExportMenuOpen(false);
+      window.alert(
+        `Saved to MinIO (${data.rows} rows):\nParquet: ${data.bucket}/${data.path}` +
+          (data.meta_path ? `\nMeta: ${data.bucket}/${data.meta_path}` : ""),
+      );
+    } catch (err) {
+      window.alert(`Gagal simpan ke MinIO: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setIsSavingMinio(false);
+    }
+  }, [buildExportCSV, isSavingMinio, symbol]);
 
   // â”€â”€ Render â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
@@ -5571,7 +3806,7 @@ export default function ReplayTrades() {
     >
       {/* â”€â”€ Header â”€â”€ */}
       <div
-        className="relative z-30 flex items-center justify-between gap-3 px-4 py-2.5 sm:px-6 sm:py-3 border-b backdrop-blur-md bg-[rgba(255,255,255,0.65)] overflow-visible flex-nowrap"
+        className="relative z-30 flex items-center justify-between gap-3 px-4 py-2.5 sm:px-6 sm:py-3 border-b bg-[rgba(255,255,255,0.95)] overflow-visible flex-nowrap"
         style={{ borderColor: "rgba(var(--neon-blue-rgb), 0.15)", boxShadow: "0 4px 30px rgba(0,0,0,0.2)" }}
       >
         <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
@@ -5628,7 +3863,7 @@ export default function ReplayTrades() {
 
                 {/* Play / Pause */}
                 <button
-                  onClick={isPlaying ? stopPlayback : startPlayback}
+                  onClick={isPlaying ? pausePlayback : startPlayback}
                   disabled={currentIndex >= totalCandles}
                   className={cn(
                     "flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition-all duration-150 active:scale-95 disabled:opacity-30 cursor-pointer shadow-sm border",
@@ -5686,21 +3921,46 @@ export default function ReplayTrades() {
                 </span>
               </div>
 
-              {/* Export CSV Button (Active when replay finished 100%, Disabled otherwise) */}
-              <button
-                onClick={handleExportCSV}
-                disabled={!isReplayFinished}
-                title={isReplayFinished ? "Download Backtest Results (.csv)" : "Download aktif otomatis setelah replay selesai (100%)"}
-                className={cn(
-                  "flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition-all duration-200 active:scale-95 shadow-sm border select-none whitespace-nowrap",
-                  isReplayFinished
-                    ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 border-emerald-500/30 shadow-[0_0_12px_rgba(16,185,129,0.25)] cursor-pointer animate-pulse"
-                    : "bg-[#BFDBFE]/50 text-slate-500 border-blue-300/50 opacity-40 cursor-not-allowed"
-                )}
-              >
-                <Download size={12} />
-                <span>Export</span>
-              </button>
+              {/* Export Dropdown (CSV local + Save to MinIO) */}
+              <div ref={exportMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => isReplayFinished && setIsExportMenuOpen((prev) => !prev)}
+                  disabled={!isReplayFinished || isSavingMinio}
+                  title={isReplayFinished ? "Export CSV atau Save to MinIO" : "Export aktif otomatis setelah replay selesai (100%)"}
+                  className={cn(
+                    "flex items-center gap-1 px-2.5 py-1 rounded-lg font-bold text-xs transition-all duration-200 active:scale-95 shadow-sm border select-none whitespace-nowrap",
+                    isReplayFinished
+                      ? "bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-500 border-emerald-500/30 shadow-[0_0_12px_rgba(16,185,129,0.25)] cursor-pointer"
+                      : "bg-[#BFDBFE]/50 text-slate-500 border-blue-300/50 opacity-40 cursor-not-allowed"
+                  )}
+                >
+                  {isSavingMinio ? <Loader2 size={12} className="animate-spin" /> : <Download size={12} />}
+                  <span>{isSavingMinio ? "Saving..." : "Export"}</span>
+                  <ChevronDown size={11} className={cn("transition-transform", isExportMenuOpen && "rotate-180")} />
+                </button>
+                {isExportMenuOpen && isReplayFinished ? (
+                  <div className="absolute right-0 top-full z-[999] mt-1.5 w-44 rounded-xl border border-slate-200 bg-white p-1 shadow-xl">
+                    <button
+                      type="button"
+                      onClick={handleExportCSV}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-semibold text-slate-700 text-xs transition-colors hover:bg-emerald-50 hover:text-emerald-700"
+                    >
+                      <Download size={13} className="text-emerald-600" />
+                      <span>Export CSV</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveToMinIO}
+                      disabled={isSavingMinio}
+                      className="flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-semibold text-slate-700 text-xs transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-50"
+                    >
+                      <Database size={13} className="text-blue-600" />
+                      <span>Save to MinIO</span>
+                    </button>
+                  </div>
+                ) : null}
+              </div>
 
               {/* Vertical separator */}
               <div className="w-[1px] h-5 bg-[#BFDBFE]/70 self-center mx-0.5" />
@@ -5909,9 +4169,7 @@ export default function ReplayTrades() {
             <TargetRadarHud snapshot={probabilitySnapshot} />
           )}
           {positionManagementMode === "liquidity" && liquiditySnapshot && (
-            <div className="pointer-events-auto absolute left-7 top-6 z-20 w-[330px]">
-              <LiquidityEngineHud snapshot={liquiditySnapshot} />
-            </div>
+            <LiquidityEngineHud snapshot={liquiditySnapshot} />
           )}
 
           {!isAutoFollowEnabled && (
@@ -5931,688 +4189,75 @@ export default function ReplayTrades() {
               <span>Tampilan Digeser • Klik Kunci ke Playhead</span>
             </button>
           )}
-          {/* Floating Tooltip/Legend */}
-          {hoveredInfo && (
-            <div className="absolute top-6 left-8 z-10 bg-white/95 border border-blue-200/80 rounded px-3 py-1.5 text-[10px] font-mono flex items-center gap-3 text-slate-600 backdrop-blur-md pointer-events-none shadow-xl">
-              {hoveredInfo.time && (
-                <span className="text-slate-500 mr-1">{hoveredInfo.time}</span>
-              )}
-              {hoveredInfo.open !== null && (
-                <span className="flex items-center gap-0.5">
-                  <span className="text-slate-500">O</span>
-                  <span className={hoveredInfo.close! >= hoveredInfo.open! ? "text-green-400" : "text-red-400"}>
-                    {hoveredInfo.open.toFixed(2)}
-              </span>
-                </span>
-              )}
-              {hoveredInfo.high !== null && (
-                <span className="flex items-center gap-0.5">
-                  <span className="text-slate-500">H</span>
-                  <span className="text-slate-800">{hoveredInfo.high.toFixed(2)}</span>
-                </span>
-              )}
-              {hoveredInfo.low !== null && (
-                <span className="flex items-center gap-0.5">
-                  <span className="text-slate-500">L</span>
-                  <span className="text-slate-800">{hoveredInfo.low.toFixed(2)}</span>
-                </span>
-              )}
-              {hoveredInfo.close !== null && (
-                <span className="flex items-center gap-0.5">
-                  <span className="text-slate-500">C</span>
-                  <span className={hoveredInfo.close! >= hoveredInfo.open! ? "text-green-400" : "text-red-400"}>
-                    {hoveredInfo.close.toFixed(2)}
-                  </span>
-                </span>
-              )}
-              {hoveredInfo.hoveredPrice !== null && (
-                <span className="border-l border-blue-200 pl-3 flex items-center gap-1">
-                  <span className="text-cyan-400">PRICE</span>
-                  <span className="text-cyan-300 font-bold">{hoveredInfo.hoveredPrice.toFixed(2)}</span>
-                </span>
-              )}
-            </div>
-          )}
-
-          {/* â”€â”€ TradingView-style Ultra Premium Draggable Long/Short Toolbar â”€â”€ */}
+          {/* Floating Tooltip/Legend (imperative DOM refs, zero root re-renders) */}
           <div
-            style={{ left: toolbarPos.x, top: toolbarPos.y }}
-            className="absolute z-20 flex items-center gap-1.5 rounded-xl border border-blue-300/75 bg-white/85 px-2 py-1.5 backdrop-blur-2xl shadow-[0_12px_40px_rgba(0,0,0,0.7)] select-none transition-shadow hover:shadow-[0_16px_50px_rgba(0,0,0,0.85)] border-blue-300/65 hover:border-cyan-500/40 animate-in fade-in"
+            ref={legendRef}
+            style={{ display: "none" }}
+            className="absolute top-6 left-8 z-10 bg-white/95 border border-blue-200/80 rounded px-3 py-1.5 text-[10px] font-mono items-center gap-3 text-slate-600 pointer-events-none shadow-lg"
           >
-            {/* Drag Grip Handle */}
-            <div
-              onMouseDown={handleToolbarMouseDown}
-              title="Klik & tahan untuk memindahkan toolbar"
-              className="flex items-center justify-center p-1 text-slate-500 hover:text-cyan-400 cursor-grab active:cursor-grabbing rounded hover:bg-[#BFDBFE]/70 transition-colors"
-            >
-              <GripVertical size={14} />
-            </div>
-
-            {/* Long Tool Button */}
-            <button
-              type="button"
-              id="btn-long-tool"
-              onClick={() => {
-                setPlannerTool((prev) => (prev === "long" ? "none" : "long"));
-                if (isCutMode) setIsCutMode(false);
-              }}
-              title="Long Position Tool (Klik pada chart untuk meletakkan posisi Buy)"
-              className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
-                plannerTool === "long"
-                  ? "bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.5)] border border-emerald-400"
-                  : "text-emerald-400 hover:bg-emerald-500/15 border border-emerald-500/25 bg-emerald-500/5 hover:border-emerald-500/40"
-              )}
-            >
-              <TrendingUp size={14} className={plannerTool === "long" ? "text-slate-950 stroke-[2.5]" : "text-emerald-400"} />
-              <span>Long</span>
-            </button>
-
-            {/* Short Tool Button */}
-            <button
-              type="button"
-              id="btn-short-tool"
-              onClick={() => {
-                setPlannerTool((prev) => (prev === "short" ? "none" : "short"));
-                if (isCutMode) setIsCutMode(false);
-              }}
-              title="Short Position Tool (Klik pada chart untuk meletakkan posisi Sell)"
-              className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
-                plannerTool === "short"
-                  ? "bg-rose-500 text-slate-950 shadow-[0_0_16px_rgba(244,63,94,0.5)] border border-rose-400"
-                  : "text-rose-400 hover:bg-rose-500/15 border border-rose-500/25 bg-rose-500/5 hover:border-rose-500/40"
-              )}
-            >
-              <TrendingDown size={14} className={plannerTool === "short" ? "text-slate-950 stroke-[2.5]" : "text-rose-400"} />
-              <span>Short</span>
-            </button>
-
-            {/* Jump to Bar (TradingView Bar Replay ) */}
-            <button
-              type="button"
-              id="btn-cut-tool"
-              onClick={() => {
-                setIsCutMode((prev) => !prev);
-                if (plannerTool !== "none") setPlannerTool("none");
-              }}
-              title="Jump to Bar (TradingView ) - Klik candle di chart untuk memotong & melompat ke waktu tersebut"
-              className={cn(
-                "flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all cursor-pointer",
-                isCutMode
-                  ? "bg-amber-500 text-slate-950 shadow-[0_0_16px_rgba(245,158,11,0.6)] border border-amber-400 animate-pulse"
-                  : "text-amber-400 hover:bg-amber-500/15 border border-amber-500/25 bg-amber-500/5 hover:border-amber-500/40"
-              )}
-            >
-              <Scissors size={14} className={isCutMode ? "text-slate-950 stroke-[2.5]" : "text-amber-400"} />
-              <span>Jump Bar</span>
-            </button>
-
-            {/* Divider */}
-            <div className="h-4 w-px bg-slate-700/60" />
-
-            {/* Target RR Selector */}
-            <div className="flex items-center gap-1 text-[11px] font-mono text-slate-600">
-              <span className="text-[10px] text-slate-500 uppercase font-semibold">RR</span>
-              {[1.0, 1.5, 2.0, 3.0].map((ratio) => (
-                <button
-                  key={ratio}
-                  type="button"
-                  onClick={() => {
-                    setSelectedRrRatio(ratio);
-                    if (activePlanner) {
-                      const slDist = Math.abs(activePlanner.entryPrice - activePlanner.slPrice);
-                      const newTpPrice =
-                        activePlanner.type === "long"
-                          ? activePlanner.entryPrice + slDist * ratio
-                          : activePlanner.entryPrice - slDist * ratio;
-                      setActivePlanner((prev) =>
-                        prev ? { ...prev, riskRewardRatio: ratio, tpPrice: newTpPrice } : null
-                      );
-                    }
-                  }}
-                  className={cn(
-                    "rounded px-1.5 py-0.5 text-[10px] font-bold transition-all cursor-pointer",
-                    selectedRrRatio === ratio
-                      ? "bg-cyan-400 text-slate-950 shadow-[0_0_10px_rgba(6,182,212,0.4)]"
-                      : "text-slate-500 hover:bg-[#BFDBFE] hover:text-slate-800 border border-transparent hover:border-blue-300"
-                  )}
-                >
-                  1:{ratio}
-                </button>
-              ))}
-            </div>
-
-            {/* Clear Button */}
-            {(activePlanner || plannerTool !== "none") && (
-              <>
-                <div className="h-4 w-px bg-slate-700/60" />
-                <button
-                  type="button"
-                  id="btn-clear-planner"
-                  onClick={() => {
-                    setActivePlanner(null);
-                    setPlannerTool("none");
-                  }}
-                  title="Hapus Position Tool"
-                  className="flex items-center justify-center rounded-lg p-1.5 text-slate-500 hover:bg-rose-500/20 hover:text-rose-300 transition-all cursor-pointer hover:border hover:border-rose-500/30"
-                >
-                  <X size={14} />
-                </button>
-              </>
-            )}
+            <span ref={legendTimeRef} className="text-slate-500 mr-1" />
+            <span className="flex items-center gap-0.5">
+              <span className="text-slate-500">O</span>
+              <span ref={legendOpenRef} />
+            </span>
+            <span className="flex items-center gap-0.5">
+              <span className="text-slate-500">H</span>
+              <span ref={legendHighRef} className="text-slate-800" />
+            </span>
+            <span className="flex items-center gap-0.5">
+              <span className="text-slate-500">L</span>
+              <span ref={legendLowRef} className="text-slate-800" />
+            </span>
+            <span className="flex items-center gap-0.5">
+              <span className="text-slate-500">C</span>
+              <span ref={legendCloseRef} />
+            </span>
+            <span ref={legendPriceWrapRef} className="border-l border-blue-200 pl-3 flex items-center gap-1">
+              <span className="text-cyan-400">PRICE</span>
+              <span ref={legendPriceRef} className="text-cyan-300 font-bold" />
+            </span>
           </div>
 
-          {/* â”€â”€ Position Planner Adaptive & Customizable Control HUD Card â”€â”€ */}
-          {activePlanner && (
-            <div
-              style={{ left: hudCardPos.x, top: hudCardPos.y }}
-              className="absolute z-20 w-[380px] rounded-2xl border border-blue-300/75 bg-gradient-to-b from-slate-900/95 via-slate-950/90 to-slate-900/95 p-4 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.8),inset_0_1px_1px_rgba(255,255,255,0.1)] font-mono text-xs text-slate-800 select-none hover:border-cyan-500/40 transition-all"
-            >
-              {/* Header: Grip Handle, Type Toggle, Snap Structure, Minimize, Close */}
-              <div className="flex items-center justify-between border-b border-blue-200/80 pb-2.5">
-                <div className="flex items-center gap-2">
-                  <div
-                    onMouseDown={handleHudMouseDown}
-                    title="Klik & tahan untuk memindahkan kartu"
-                    className="flex items-center justify-center p-1 text-slate-500 hover:text-cyan-400 cursor-grab active:cursor-grabbing rounded hover:bg-[#BFDBFE]/70 transition-colors"
-                  >
-                    <GripVertical size={14} />
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={togglePlannerType}
-                    title="Klik untuk ubah arah Long â†” Short"
-                    className={cn(
-                      "flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold uppercase transition-all cursor-pointer",
-                      activePlanner.type === "long"
-                        ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30 shadow-[0_0_12px_rgba(16,185,129,0.15)]"
-                        : "bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 shadow-[0_0_12px_rgba(244,63,94,0.15)]"
-                    )}
-                  >
-                    {activePlanner.type === "long" ? <TrendingUp size={13} /> : <TrendingDown size={13} />}
-                    <span>{activePlanner.type === "long" ? "Long" : "Short"}</span>
-                    <span className="text-[9px] opacity-60">â‡„</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={snapPlannerStructure}
-                    title="Snap SL otomatis ke Swing High (Short) / Swing Low (Long)"
-                    className="flex items-center gap-1 rounded-lg border border-fuchsia-500/30 bg-fuchsia-500/10 px-2 py-1 text-[10px] font-bold text-fuchsia-300 hover:bg-fuchsia-500/20 hover:border-fuchsia-500/50 transition-all cursor-pointer shadow-[0_0_10px_rgba(217,70,239,0.15)]"
-                  >
-                    <Target size={12} />
-                    <span>Snap HH/LL</span>
-                  </button>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <span className="rounded bg-cyan-500/10 px-2 py-0.5 text-[10px] font-bold text-cyan-300 border border-cyan-500/25">
-                    RR 1:{activePlanner.riskRewardRatio}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setIsHudMinimized((prev) => !prev)}
-                    className="text-slate-500 hover:text-cyan-300 cursor-pointer p-1 rounded hover:bg-[#BFDBFE] transition-colors"
-                    title={isHudMinimized ? "Perbesar Panel" : "Perkecil Panel"}
-                  >
-                    {isHudMinimized ? <Maximize2 size={13} /> : <Minimize2 size={13} />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActivePlanner(null)}
-                    className="text-slate-500 hover:text-rose-400 cursor-pointer p-1 rounded hover:bg-rose-500/20 transition-colors"
-                    title="Tutup Planner"
-                  >
-                    <X size={13} />
-                  </button>
-                </div>
-              </div>
-
-              {isHudMinimized ? (
-                <div className="mt-2 flex items-center justify-between text-[11px] font-bold">
-                  <span className="text-emerald-400">TP: {activePlanner.tpPrice.toFixed(2)}</span>
-                  <span className="text-rose-400">SL: {activePlanner.slPrice.toFixed(2)}</span>
-                  <span className="text-cyan-300">
-                    +$
-                    {(
-                      Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) *
-                      (activePlanner.lotSize || 0.05) *
-                      100
-                    ).toFixed(2)}
-                  </span>
-                </div>
-              ) : (
-                <>
-
-              {/* Entry Price Row */}
-              <div className="mt-3 flex items-center justify-between gap-3 bg-[#F0F6FF]/80 rounded-lg p-2 border border-blue-200/80">
-                <span className="text-[10px] font-semibold text-slate-500 uppercase">Entry Price</span>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    data-planner-input="entry"
-                    aria-label="Entry Price"
-                    value={plannerEntryInput}
-                    onChange={(e) => {
-                      setPlannerEntryInput(e.target.value);
-                      const val = parseFloat(e.target.value.replace(",", "."));
-                      if (!isNaN(val) && val > 0) updatePlannerEntry(val);
-                    }}
-                    onBlur={() => {
-                      if (!plannerEntryInput || isNaN(parseFloat(plannerEntryInput.replace(",", ".")))) {
-                        setPlannerEntryInput(activePlanner.entryPrice.toFixed(2));
-                      } else {
-                        const val = parseFloat(plannerEntryInput.replace(",", "."));
-                        setPlannerEntryInput(val.toFixed(2));
-                        updatePlannerEntry(val);
-                      }
-                    }}
-                    className="h-6 w-24 rounded border border-blue-300 bg-white px-1.5 text-right font-mono text-xs font-bold text-slate-900 outline-none focus:border-cyan-500"
-                  />
-                  {currentCandle && (
-                    <button
-                      type="button"
-                      onClick={() => updatePlannerEntry(currentCandle.close)}
-                      title="Set Entry ke harga candle replay saat ini"
-                      className="rounded border border-blue-300 bg-[#BFDBFE] px-1.5 py-0.5 text-[9px] font-bold text-cyan-400 hover:bg-slate-700 cursor-pointer"
-                    >
-                      <MapPin size={9} className="inline mr-0.5 -mt-px" aria-hidden="true" />Candle
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Target (TP) Section */}
-              <div className="mt-2.5 rounded-lg bg-emerald-950/20 border border-emerald-500/25 p-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-emerald-400">Target (Take Profit)</span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => adjustPlannerTPDistance(-10)}
-                      title="Kurangi TP $10"
-                      className="rounded bg-emerald-900/40 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 hover:bg-emerald-800/50 cursor-pointer"
-                    >
-                      -$10
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => adjustPlannerTPDistance(10)}
-                      title="Tambah TP $10"
-                      className="rounded bg-emerald-900/40 border border-emerald-500/30 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 hover:bg-emerald-800/50 cursor-pointer"
-                    >
-                      +$10
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <div>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      data-planner-input="tp"
-                      aria-label="TP Price"
-                      value={plannerTpInput}
-                      onChange={(e) => {
-                        setPlannerTpInput(e.target.value);
-                        const val = parseFloat(e.target.value.replace(",", "."));
-                        if (!isNaN(val) && val > 0) updatePlannerTPPrice(val);
-                      }}
-                      onBlur={() => {
-                        if (!plannerTpInput || isNaN(parseFloat(plannerTpInput.replace(",", ".")))) {
-                          setPlannerTpInput(activePlanner.tpPrice.toFixed(2));
-                        } else {
-                          const val = parseFloat(plannerTpInput.replace(",", "."));
-                          setPlannerTpInput(val.toFixed(2));
-                          updatePlannerTPPrice(val);
-                        }
-                      }}
-                      className="h-6 w-24 rounded border border-emerald-500/40 bg-white px-1.5 text-left font-mono text-xs font-bold text-emerald-300 outline-none focus:border-emerald-400"
-                    />
-                  </div>
-                  <div className="text-right text-[10px] text-emerald-400/90 font-medium">
-                    +{(Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) * 10).toFixed(1)} Pips (
-                    +{(Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) * 100).toFixed(0)} pts)
-                  </div>
-                </div>
-
-                {/* RR Quick Pills */}
-                <div className="mt-2 flex items-center gap-1">
-                  <span className="text-[9px] text-slate-500 font-semibold mr-1">R:R</span>
-                  {[1.0, 1.5, 2.0, 2.5, 3.0, 4.0].map((ratio) => (
-                    <button
-                      key={ratio}
-                      type="button"
-                      onClick={() => {
-                        const slDist = Math.abs(activePlanner.entryPrice - activePlanner.slPrice);
-                        const newTP =
-                          activePlanner.type === "long"
-                            ? activePlanner.entryPrice + slDist * ratio
-                            : activePlanner.entryPrice - slDist * ratio;
-                        setActivePlanner((prev) =>
-                          prev ? { ...prev, riskRewardRatio: ratio, tpPrice: newTP } : null
-                        );
-                      }}
-                      className={cn(
-                        "rounded px-1.5 py-0.5 text-[9px] font-bold transition-all cursor-pointer",
-                        Math.abs(activePlanner.riskRewardRatio - ratio) < 0.05
-                          ? "bg-emerald-400 text-slate-950 shadow-sm"
-                          : "bg-white/85 text-slate-500 hover:bg-emerald-500/20 hover:text-emerald-300"
-                      )}
-                    >
-                      1:{ratio}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="mt-1.5 text-[10px] font-bold text-emerald-300">
-                  Est. Profit: +$
-                  {(
-                    Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) *
-                    (activePlanner.lotSize || 0.05) *
-                    100
-                  ).toFixed(2)}{" "}
-                  <span className="text-emerald-500/70 font-normal">
-                    (+
-                    {(
-                      ((Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) *
-                        (activePlanner.lotSize || 0.05) *
-                        100) /
-                        (strategyParams.initial_balance || 1000)) *
-                      100
-                    ).toFixed(1)}
-                    % modal)
-                  </span>
-                </div>
-              </div>
-
-              {/* Stop Loss (SL) Section */}
-              <div className="mt-2.5 rounded-lg bg-rose-950/20 border border-rose-500/25 p-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] uppercase font-bold text-rose-400">Stop Loss (SL)</span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => adjustPlannerSLDistance(-5)}
-                      title="Rapatkan SL $5"
-                      className="rounded bg-rose-900/40 border border-rose-500/30 px-1.5 py-0.5 text-[9px] font-bold text-rose-300 hover:bg-rose-800/50 cursor-pointer"
-                    >
-                      -$5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => adjustPlannerSLDistance(5)}
-                      title="Lebarkan SL $5"
-                      className="rounded bg-rose-900/40 border border-rose-500/30 px-1.5 py-0.5 text-[9px] font-bold text-rose-300 hover:bg-rose-800/50 cursor-pointer"
-                    >
-                      +$5
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => adjustPlannerSLDistance(10)}
-                      title="Lebarkan SL $10"
-                      className="rounded bg-rose-900/40 border border-rose-500/30 px-1.5 py-0.5 text-[9px] font-bold text-rose-300 hover:bg-rose-800/50 cursor-pointer"
-                    >
-                      +$10
-                    </button>
-                  </div>
-                </div>
-
-                <div className="mt-1.5 flex items-center justify-between gap-2">
-                  <div>
-                    <input
-                      type="text"
-                      inputMode="decimal"
-                      data-planner-input="sl"
-                      aria-label="SL Price"
-                      value={plannerSlInput}
-                      onChange={(e) => {
-                        setPlannerSlInput(e.target.value);
-                        const val = parseFloat(e.target.value.replace(",", "."));
-                        if (!isNaN(val) && val > 0) updatePlannerSLPrice(val);
-                      }}
-                      onBlur={() => {
-                        if (!plannerSlInput || isNaN(parseFloat(plannerSlInput.replace(",", ".")))) {
-                          setPlannerSlInput(activePlanner.slPrice.toFixed(2));
-                        } else {
-                          const val = parseFloat(plannerSlInput.replace(",", "."));
-                          setPlannerSlInput(val.toFixed(2));
-                          updatePlannerSLPrice(val);
-                        }
-                      }}
-                      className="h-6 w-24 rounded border border-rose-500/40 bg-white px-1.5 text-left font-mono text-xs font-bold text-rose-300 outline-none focus:border-rose-400"
-                    />
-                  </div>
-                  <div className="text-right text-[10px] text-rose-400/90 font-medium">
-                    -{(Math.abs(activePlanner.entryPrice - activePlanner.slPrice) * 10).toFixed(1)} Pips (
-                    -{(Math.abs(activePlanner.entryPrice - activePlanner.slPrice) * 100).toFixed(0)} pts)
-                  </div>
-                </div>
-
-                <div className="mt-1.5 text-[10px] font-bold text-rose-300">
-                  Risk Loss: -$
-                  {(
-                    Math.abs(activePlanner.entryPrice - activePlanner.slPrice) *
-                    (activePlanner.lotSize || 0.05) *
-                    100
-                  ).toFixed(2)}{" "}
-                  <span className="text-rose-500/70 font-normal">
-                    (-
-                    {(
-                      ((Math.abs(activePlanner.entryPrice - activePlanner.slPrice) *
-                        (activePlanner.lotSize || 0.05) *
-                        100) /
-                        (strategyParams.initial_balance || 1000)) *
-                      100
-                    ).toFixed(1)}
-                    % modal)
-                  </span>
-                </div>
-              </div>
-
-              {/* Lot & Risk Management Footer */}
-              <div className="mt-3 border-t border-blue-200/80 pt-2.5">
-                <div className="flex items-center justify-between text-[10px]">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500 font-semibold">Mode:</span>
-                    <button
-                      type="button"
-                      onClick={() => setActivePlanner((prev) => (prev ? { ...prev, isAutoRisk: false } : null))}
-                      className={cn(
-                        "rounded px-1.5 py-0.5 text-[9px] font-bold transition-all cursor-pointer",
-                        !activePlanner.isAutoRisk
-                          ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                          : "text-slate-500 hover:text-slate-600"
-                      )}
-                    >
-                      Fixed Lot
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => updatePlannerRiskAmount(activePlanner.riskAmountUsd || 100)}
-                      className={cn(
-                        "rounded px-1.5 py-0.5 text-[9px] font-bold transition-all cursor-pointer",
-                        activePlanner.isAutoRisk
-                          ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
-                          : "text-slate-500 hover:text-slate-600"
-                      )}
-                    >
-                      Auto Risk ($)
-                    </button>
-                  </div>
-
-                  {!activePlanner.isAutoRisk ? (
-                    <div className="flex items-center gap-1">
-                      <span className="text-slate-500">Lot:</span>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        data-planner-input="lot"
-                        aria-label="Planner Lot Size"
-                        value={plannerLotInput}
-                        onChange={(e) => {
-                          setPlannerLotInput(e.target.value);
-                          const val = parseFloat(e.target.value.replace(",", "."));
-                          if (!isNaN(val) && val > 0) updatePlannerLot(val);
-                        }}
-                        onBlur={() => {
-                          if (!plannerLotInput || isNaN(parseFloat(plannerLotInput.replace(",", ".")))) {
-                            setPlannerLotInput(activePlanner.lotSize.toFixed(2));
-                          } else {
-                            const val = parseFloat(plannerLotInput.replace(",", "."));
-                            setPlannerLotInput(val.toFixed(2));
-                            updatePlannerLot(val);
-                          }
-                        }}
-                        className="h-5 w-14 rounded border border-blue-300 bg-[#DBEAFE] px-1 text-center font-mono text-[10px] font-bold text-cyan-300 outline-none focus:border-cyan-500"
-                      />
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-1">
-                      <span className="text-slate-500">Risk $:</span>
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        data-planner-input="risk"
-                        aria-label="Planner Risk USD"
-                        value={plannerRiskInput}
-                        onChange={(e) => {
-                          setPlannerRiskInput(e.target.value);
-                          const val = Number(e.target.value.replace(/\D/g, ""));
-                          if (Number.isFinite(val) && val > 0) updatePlannerRiskAmount(val);
-                        }}
-                        onBlur={() => {
-                          if (!plannerRiskInput || isNaN(Number(plannerRiskInput.replace(/\D/g, "")))) {
-                            setPlannerRiskInput(String(activePlanner.riskAmountUsd || 100));
-                          } else {
-                            const val = Math.max(1, Number(plannerRiskInput.replace(/\D/g, "")));
-                            setPlannerRiskInput(String(val));
-                            updatePlannerRiskAmount(val);
-                          }
-                        }}
-                        className="h-5 w-14 rounded border border-cyan-500/50 bg-[#DBEAFE] px-1 text-center font-mono text-[10px] font-bold text-cyan-300 outline-none focus:border-cyan-400"
-                      />
-                      <span className="text-[9px] text-cyan-400 font-bold">({activePlanner.lotSize.toFixed(2)}L)</span>
-                    </div>
-                  )}
-                </div>
-              </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Top Center Non-Obstructive Live HUD Indicator */}
-          {(dragMode !== "none" || hoveredDragTarget !== "none") && activePlanner && (
-            <div
-              className="pointer-events-none absolute top-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-white/95 px-4 py-1.5 font-mono text-xs font-bold shadow-[0_8px_30px_rgba(0,0,0,0.6)] border border-blue-300/80 backdrop-blur-md transition-all select-none animate-in fade-in zoom-in-95"
-            >
-              {dragMode === "tp" || hoveredDragTarget === "tp" ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-emerald-400">
-                    <Target size={11} className="inline mr-0.5 -mt-px" aria-hidden="true" /><span>Target TP:</span>
-                    <span className="text-white font-bold">{activePlanner.tpPrice.toFixed(2)}</span>
-                    <span className="text-emerald-400/80 font-normal text-[11px]">
-                      (+{(Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) * 10).toFixed(1)} pips)
-                    </span>
-                  </div>
-                  <div className="h-3.5 w-px bg-slate-700" />
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <span className="text-emerald-300">
-                      Est. Profit: +$
-                      {(
-                        Math.abs(activePlanner.tpPrice - activePlanner.entryPrice) *
-                        (activePlanner.lotSize || 0.05) *
-                        100
-                      ).toFixed(2)}
-                    </span>
-                    <span className="text-cyan-300">RR 1:{activePlanner.riskRewardRatio}</span>
-                    <span className="text-slate-500">({activePlanner.lotSize.toFixed(2)} Lot)</span>
-                  </div>
-                </div>
-              ) : dragMode === "sl" || hoveredDragTarget === "sl" ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-rose-400">
-                    <Shield size={11} className="inline mr-0.5 -mt-px" aria-hidden="true" /><span>Stop Loss:</span>
-                    <span className="text-white font-bold">{activePlanner.slPrice.toFixed(2)}</span>
-                    <span className="text-rose-400/80 font-normal text-[11px]">
-                      (-{(Math.abs(activePlanner.entryPrice - activePlanner.slPrice) * 10).toFixed(1)} pips)
-                    </span>
-                  </div>
-                  <div className="h-3.5 w-px bg-slate-700" />
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <span className="text-rose-300">
-                      Max Risk: -$
-                      {(
-                        Math.abs(activePlanner.entryPrice - activePlanner.slPrice) *
-                        (activePlanner.lotSize || 0.05) *
-                        100
-                      ).toFixed(2)}
-                    </span>
-                    <span className="text-cyan-300">RR 1:{activePlanner.riskRewardRatio}</span>
-                    <span className="text-slate-500">({activePlanner.lotSize.toFixed(2)} Lot)</span>
-                  </div>
-                </div>
-              ) : dragMode === "width" || hoveredDragTarget === "width" ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-violet-400">
-                    <Clock3 size={11} className="inline mr-0.5 -mt-px" aria-hidden="true" /><span>Lebar Waktu:</span>
-                    <span className="text-white font-bold">{activePlanner.durationBars || 15} Candle M15</span>
-                  </div>
-                  <div className="h-3.5 w-px bg-slate-700" />
-                  <div className="text-[11px] text-slate-600 font-normal">
-                    Durasi: {Math.floor(((activePlanner.durationBars || 15) * 15) / 60) > 0 ? `${Math.floor(((activePlanner.durationBars || 15) * 15) / 60)} Jam ` : ""}
-                    {((activePlanner.durationBars || 15) * 15) % 60} Menit (Tarik ↔ untuk perlebar)
-                  </div>
-                </div>
-              ) : dragMode === "move" || hoveredDragTarget === "move" ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-1.5 text-cyan-400">
-                    <Move size={11} className="inline mr-0.5 -mt-px" aria-hidden="true" /><span>Pindah Posisi Bebas:</span>
-                    <span className="text-white font-bold">${activePlanner.entryPrice.toFixed(2)}</span>
-                  </div>
-                  <div className="h-3.5 w-px bg-slate-700" />
-                  <div className="text-[11px] text-slate-600 font-normal">
-                    Tarik bebas ke Atas/Bawah (Harga) & Kiri/Kanan (Waktu Candle)
-                  </div>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 text-cyan-400">
-                  <span className="text-xs"><MapPin size={11} className="inline mr-0.5 -mt-px" aria-hidden="true" />Entry Level:</span>
-                  <span className="text-white font-bold">{activePlanner.entryPrice.toFixed(2)}</span>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* ── TradingView-Style Jump / Cut Line Overlay (✂️ Bar Replay) ── */}
-          {isCutMode && cutHoverInfo && (
-            <div className="pointer-events-none absolute inset-x-4 top-3 bottom-0 z-30 overflow-hidden select-none">
-              {/* Vertical Cut Dotted Line */}
-              <div
-                className="absolute top-0 bottom-0 w-0 border-l-2 border-dashed border-amber-400 shadow-[0_0_12px_rgba(245,158,11,0.7)]"
-                style={{ left: `${cutHoverInfo.x}px` }}
-              >
-                {/* Top Floating Badge with Scissors Icon & Timestamp */}
-                <div className="absolute top-4 -translate-x-1/2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/95 border border-amber-400 text-amber-300 text-xs font-mono font-bold shadow-[0_8px_30px_rgba(0,0,0,0.8)] backdrop-blur-md whitespace-nowrap animate-bounce">
-                  <Scissors size={13} className="text-amber-400" />
-                  <span>Potong Replay ke: {cutHoverInfo.formattedTime}</span>
-                  <span className="text-[10px] text-slate-500 font-normal">
-                    (Bar #{cutHoverInfo.index + 1})
-                  </span>
-                </div>
-
-                {/* Bottom Instruction Pill */}
-                <div className="absolute bottom-6 -translate-x-1/2 px-3 py-1 rounded-md bg-amber-950/90 border border-amber-500/80 text-[11px] text-amber-200 font-sans font-semibold shadow-lg whitespace-nowrap">
-                  <Scissors size={11} className="inline mr-1 -mt-px" aria-hidden="true" />Klik untuk memotong replay ke titik ini (Esc untuk batal)
-                </div>
-              </div>
-            </div>
-          )}
+          <PositionPlannerOverlay
+            plannerTool={plannerTool}
+            setPlannerTool={setPlannerTool}
+            selectedRrRatio={selectedRrRatio}
+            setSelectedRrRatio={setSelectedRrRatio}
+            activePlanner={activePlanner}
+            setActivePlanner={setActivePlanner}
+            isCutMode={isCutMode}
+            setIsCutMode={setIsCutMode}
+            cutHoverInfo={cutHoverInfo}
+            toolbarPos={toolbarPos}
+            hudCardPos={hudCardPos}
+            isHudMinimized={isHudMinimized}
+            setIsHudMinimized={setIsHudMinimized}
+            plannerEntryInput={plannerEntryInput}
+            setPlannerEntryInput={setPlannerEntryInput}
+            plannerTpInput={plannerTpInput}
+            setPlannerTpInput={setPlannerTpInput}
+            plannerSlInput={plannerSlInput}
+            setPlannerSlInput={setPlannerSlInput}
+            plannerLotInput={plannerLotInput}
+            setPlannerLotInput={setPlannerLotInput}
+            plannerRiskInput={plannerRiskInput}
+            setPlannerRiskInput={setPlannerRiskInput}
+            strategyParams={strategyParams}
+            dragMode={dragMode}
+            hoveredDragTarget={hoveredDragTarget}
+            currentCandle={currentCandle}
+            handleToolbarMouseDown={handleToolbarMouseDown}
+            handleHudMouseDown={handleHudMouseDown}
+            updatePlannerEntry={updatePlannerEntry}
+            updatePlannerTPPrice={updatePlannerTPPrice}
+            updatePlannerSLPrice={updatePlannerSLPrice}
+            adjustPlannerTPDistance={adjustPlannerTPDistance}
+            adjustPlannerSLDistance={adjustPlannerSLDistance}
+            updatePlannerLot={updatePlannerLot}
+            updatePlannerRiskAmount={updatePlannerRiskAmount}
+            snapPlannerStructure={snapPlannerStructure}
+            togglePlannerType={togglePlannerType}
+          />
 
           <div
             ref={chartContainerRef}
@@ -6634,2939 +4279,140 @@ export default function ReplayTrades() {
                 ? "cursor-crosshair"
                 : "cursor-default"
             )}
-            style={{ background: "rgba(224,237,255,0.6)" }}
+            style={{ background: "rgba(224,237,255,0.6)", contain: "layout paint", transform: "translateZ(0)" }}
           />
         </div>
 
 
 
-        {/* ── Active Positions Panel ── */}
-        {replayData && (
-          <div className="glass-card flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => setIsPositionsPanelOpen((open) => !open)}
-              aria-expanded={isPositionsPanelOpen}
-              aria-controls="replay-positions-panel"
-              className="flex w-full cursor-pointer items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
-            >
-              <span className="flex items-center gap-2 text-xl font-bold text-slate-900">
-                <span className="h-2.5 w-2.5 rounded-full bg-sky-600 shadow-sm" />
-                <Zap size={15} className="shrink-0 text-sky-600" aria-hidden="true" />
-                Daftar Posisi
-              </span>
-              <span className="flex items-center gap-3">
-                {activePositions.length > 0 && (
-                  <span className="text-xs font-medium text-slate-600">
-                    <span className="font-bold text-sky-700">{activePositions.filter(p => !p.is_closed && !p.is_rejected).length}</span> aktif
-                    {" • "}
-                    <span className="font-bold text-slate-700">{activePositions.filter(p => p.is_closed).length}</span> closed
-                    {" • "}
-                    <span className="font-bold text-rose-700">{activePositions.filter(p => p.is_rejected).length}</span> rejected
-                  </span>
-                )}
-                <span className="flex items-center gap-1.5 rounded border border-blue-200 bg-[#F0F6FF]/60 px-2 py-1 text-[10px] font-semibold text-slate-500">
-                  {isPositionsPanelOpen ? "Tutup Panel" : "Buka Panel"}
-                  <ChevronDown
-                    className={cn("h-3 w-3 transition-transform duration-200", isPositionsPanelOpen && "rotate-180")}
-                    aria-hidden="true"
-                  />
-                </span>
-              </span>
-            </button>
-
-            {isPositionsPanelOpen && (
-              <div id="replay-positions-panel" className="mt-4 border-t border-blue-200/70 pt-4">
-
-            {/* ── LLM Trade Setup Recommendation Panel ── */}
-            {(useLLMSetup || decisionEngine === "llm" || llmLoading || decisionLoading || llmRecommendation) && (
-              <div className="mb-4 rounded-xl border border-purple-200 bg-purple-50/70 p-4 shadow-sm backdrop-blur-md">
-                <div className="flex items-center justify-between gap-3 border-b border-purple-200 pb-3">
-                  <div className="flex items-center gap-2 text-sm font-bold text-purple-950">
-                    <Bot size={16} className="text-purple-700" aria-hidden="true" />
-                    <span>LLM Trade Setup ({decisionEngine === "llm" ? "7-Step Reasoning" : "CHoCH & BOS"})</span>
-                    {llmRecommendation?.cycle_stage && (
-                      <span className={cn(
-                        "font-bold px-2 py-0.5 rounded text-[10px]",
-                        String(llmRecommendation.cycle_stage).includes("OVEREXTENDED")
-                          ? "bg-rose-100 text-rose-800 border border-rose-300"
-                          : String(llmRecommendation.cycle_stage).includes("MID_CYCLE")
-                          ? "bg-amber-100 text-amber-900 border border-amber-300"
-                          : String(llmRecommendation.cycle_stage).includes("REVERSAL") || String(llmRecommendation.cycle_stage).includes("CHOCH")
-                          ? "bg-purple-100 text-purple-800 border border-purple-300"
-                          : "bg-emerald-100 text-emerald-800 border border-emerald-300"
-                      )}>
-                        {llmRecommendation.cycle_stage}
-                      </span>
-                    )}
-                  </div>
-                  {(llmLoading || decisionLoading) && (
-                    <div className="flex items-center gap-2">
-                      <span className="flex items-center gap-1.5 text-xs font-bold text-purple-800 animate-pulse">
-                        <Loader2 className="h-4 w-4 animate-spin text-purple-600" />
-                        <span>LLM Berpikir & Menganalisis...</span>
-                      </span>
-                      <button
-                        type="button"
-                        onClick={cancelLLMSetup}
-                        className="rounded-md border border-rose-300 bg-rose-100 px-2.5 py-1 text-[11px] font-bold text-rose-800 hover:bg-rose-200 transition-colors cursor-pointer"
-                        title="Batalkan permintaan rekomendasi LLM"
-                      >
-                        Batal
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {!llmRecommendation && !llmLoading && !decisionLoading && (
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                    <span className="text-xs text-slate-600 font-medium">
-                      Otomatis menganalisis saat CHoCH/BOS terdeteksi, atau minta LLM menentukan Signal, SL, TP, & Lot sekarang.
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => (decisionEngine === "llm" ? requestDecisionSetup() : requestLLMSetup())}
-                      className="rounded-md border border-purple-300 bg-purple-600 hover:bg-purple-700 px-3.5 py-1.5 text-xs font-bold text-white transition-all cursor-pointer shadow-sm"
-                    >
-                      <Brain size={13} className="inline mr-1 -mt-px" aria-hidden="true" />Analisis Sekarang (LLM)
-                    </button>
-                  </div>
-                )}
-
-                {llmRecommendation && (() => {
-                  const sigUpper = (llmRecommendation.signal || "HOLD").toUpperCase();
-                  const isTradeable = (sigUpper === "BUY" || sigUpper === "SELL") && (llmRecommendation.sl_price ?? llmRecommendation.sl ?? 0) > 0;
-                  const isBlocked = sigUpper.includes("BLOCK");
-
-                  return (
-                    <div className="mt-3 space-y-3">
-                      <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
-                        <div className="rounded-lg bg-white border border-sky-200 p-2.5 shadow-sm">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">Signal</div>
-                          <div className={`font-bold text-sm ${sigUpper === "BUY" ? "text-emerald-700" : sigUpper === "SELL" ? "text-rose-700" : isBlocked ? "text-amber-800" : "text-slate-700"}`}>
-                            {sigUpper} ({Math.round((llmRecommendation.confidence ?? 0) * 100)}%)
-                          </div>
-                        </div>
-                        <div className="rounded-lg bg-white border border-sky-200 p-2.5 shadow-sm">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">Risk %</div>
-                          <div className="font-mono font-bold text-amber-800 text-sm">
-                            {isTradeable && llmRecommendation.risk_pct ? `${Number(llmRecommendation.risk_pct).toFixed(1)}%` : "-"}
-                          </div>
-                        </div>
-                        <div className="rounded-lg bg-white border border-sky-200 p-2.5 shadow-sm">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">SL / TP</div>
-                          <div className="font-mono text-xs font-semibold flex items-center gap-1">
-                            {isTradeable ? (
-                              <>
-                                <span className="text-rose-700 font-bold">${llmRecommendation.sl_price?.toFixed(2)}</span>
-                                <span className="text-slate-400">/</span>
-                                <span className="text-emerald-700 font-bold">${llmRecommendation.tp_price?.toFixed(2)}</span>
-                              </>
-                            ) : (
-                              <span className="text-slate-500 font-mono">- / -</span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="rounded-lg bg-white border border-sky-200 p-2.5 shadow-sm">
-                          <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold mb-0.5">Lot Size</div>
-                          <div className="font-mono font-bold text-sky-950 text-sm">
-                            {isTradeable ? `${Math.max(0.01, Number(llmRecommendation.lot_size || 0.01)).toFixed(2)} Lot` : "-"}
-                          </div>
-                        </div>
-                      </div>
-
-                      {(() => {
-                        const reasoningRaw =
-                          llmRecommendation.reasoning ||
-                          (llmRecommendation as any).reason ||
-                          (llmRecommendation as any).analysis ||
-                          (llmRecommendation as any).explanation;
-                        const reasoningStr =
-                          typeof reasoningRaw === "string"
-                            ? reasoningRaw
-                            : Array.isArray(reasoningRaw)
-                            ? reasoningRaw.join("\n")
-                            : typeof reasoningRaw === "object" && reasoningRaw !== null
-                            ? Object.entries(reasoningRaw)
-                                .map(([k, v]) => `• ${k}: ${v}`)
-                                .join("\n")
-                            : null;
-
-                        if (!reasoningStr) return null;
-
-                        return (
-                          <div className="rounded-lg border border-purple-200 bg-white p-3 text-xs leading-relaxed text-slate-800 shadow-sm">
-                            <div className="font-bold text-purple-900 flex items-center gap-1.5 mb-1.5 pb-1 border-b border-purple-100 text-xs">
-                              <Lightbulb size={13} className="inline mr-1 -mt-px shrink-0 text-purple-600" aria-hidden="true" /> Analisis & Pertimbangan AI:
-                            </div>
-                            <div className="whitespace-pre-line text-slate-700 font-sans leading-relaxed text-[11px] space-y-1">
-                              {reasoningStr}
-                            </div>
-                          </div>
-                        );
-                      })()}
-
-                      {/* Action Buttons */}
-                      <div className="flex items-center gap-2.5 pt-1">
-                        {!isTradeable ? (
-                          <button
-                            type="button"
-                            onClick={() => rejectLLMSetup(llmRecommendation.reasoning || `Ditolak oleh LLM (${sigUpper})`)}
-                            className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-100 hover:bg-slate-200 px-4 py-2 text-xs font-bold text-slate-800 transition-colors cursor-pointer active:scale-95 shadow-sm"
-                          >
-                            <Check size={12} className="inline shrink-0" aria-hidden="true" />
-                            <span>Pahami Keputusan ({sigUpper} - Stand Aside)</span>
-                          </button>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              onClick={executeLLMSetup}
-                              className="flex items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600 hover:bg-emerald-700 px-4 py-2 text-xs font-bold text-white transition-all cursor-pointer shadow-sm active:scale-95"
-                            >
-                              <Check size={12} className="inline shrink-0" aria-hidden="true" />
-                              <span>Eksekusi Trade ({sigUpper})</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => rejectLLMSetup("Ditolak oleh User")}
-                              className="flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-100 hover:bg-rose-200 px-4 py-2 text-xs font-bold text-rose-800 transition-all cursor-pointer active:scale-95 shadow-sm"
-                            >
-                              <X size={12} className="inline shrink-0" aria-hidden="true" />
-                              <span>Tolak Setup</span>
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-            )}
-
-            {activePositions.length === 0 ? (
-              <div className="py-8 text-center text-slate-600 font-medium text-sm bg-sky-50/50 rounded-lg border border-sky-200/80">
-                Tidak ada posisi aktif saat ini
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-lg border border-sky-200/80 shadow-sm">
-                <table className="min-w-full divide-y divide-sky-100 bg-white">
-                  <thead className="bg-sky-100/70 text-sky-950 text-[11px] font-bold tracking-wider uppercase border-b border-sky-200">
-                    <tr>
-                      <th className="py-3 px-4 text-left">Ticket</th>
-                      <th className="py-3 px-4 text-left">Type</th>
-                      <th className="py-3 px-4 text-left">Signal Type</th>
-                      <th className="py-3 px-4 text-right">Lot</th>
-                      <th className="py-3 px-4 text-right">Entry Price</th>
-                      <th className="py-3 px-4 text-right">Current Price</th>
-                      <th className="py-3 px-4 text-right">Exit Price</th>
-                      <th className="py-3 px-4 text-left">Entry Time</th>
-                      <th className="py-3 px-4 text-left">Close Time</th>
-                      <th className="py-3 px-4 text-right">SL (Orig → Curr)</th>
-                      <th className="py-3 px-4 text-right">TP (Orig → Curr)</th>
-                      <th className="py-3 px-4 text-left">Triggers (BE | TP-Ex)</th>
-                      <th className="py-3 px-4 text-left">Reject Reason</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                      <th className="py-3 px-4 text-right">Floating PnL</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-sky-100 text-slate-900 text-xs font-medium">
-                    {[...activePositions]
-                      .sort((a, b) => getTimestampSeconds(b.entry_time) - getTimestampSeconds(a.entry_time))
-                      .map((pos) => {
-                      const isWin = pos.pnl >= 0;
-                      const isBuy = pos.type === "BUY";
-                      const isClosed = pos.is_closed === true;
-                      const isRejected = pos.is_rejected === true;
-                      const signalType = pos.entry_time == null
-                        ? ""
-                        : getEntryStructureInfo(pos.entry_time, replayData.structures, pos.type).latestType;
-
-                      const hasSLChanged = Boolean(pos.sl && pos.original_sl && Math.abs(pos.sl - pos.original_sl) > 0.01);
-                      const hasTPChanged = Boolean(pos.tp && pos.original_tp && Math.abs(pos.tp - pos.original_tp) > 0.01);
-
-                      // Status Badge Classes
-                      let badgeClass = "bg-slate-100 text-slate-700 border border-slate-300 font-bold";
-                      if (isRejected) {
-                        badgeClass = "bg-rose-100 text-rose-800 border border-rose-300 font-bold";
-                      } else if (isClosed) {
-                        badgeClass = isWin
-                          ? "bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold"
-                          : "bg-rose-100 text-rose-800 border border-rose-300 font-bold";
-                      } else if (pos.status === "BE + TP Expanded") {
-                        badgeClass = "bg-fuchsia-100 text-fuchsia-800 border border-fuchsia-300 font-bold shadow-xs";
-                      } else if (pos.status === "Break-Even") {
-                        badgeClass = "bg-emerald-100 text-emerald-800 border border-emerald-300 font-bold shadow-xs";
-                      } else if (pos.status === "TP Expanded") {
-                        badgeClass = "bg-amber-100 text-amber-900 border border-amber-300 font-bold shadow-xs";
-                      } else if (pos.status === "Trailing") {
-                        badgeClass = "bg-sky-100 text-sky-900 border border-sky-300 font-bold shadow-xs";
-                      }
-
-                      let rowBg = "hover:bg-sky-50/70 transition-colors";
-                      if (isRejected) {
-                        rowBg = "bg-slate-50/80 hover:bg-slate-100/80 text-slate-500";
-                      } else if (isClosed) {
-                        rowBg = isWin ? "bg-emerald-50/30 hover:bg-emerald-50/60" : "bg-rose-50/30 hover:bg-rose-50/60";
-                      } else {
-                        rowBg = isBuy ? "bg-emerald-50/40 hover:bg-emerald-50/80" : "bg-rose-50/40 hover:bg-rose-50/80";
-                      }
-
-                      return (
-                        <tr
-                          key={`${pos.ticket}-${pos.entry_time ?? "unknown"}-${pos.is_rejected ? "rejected" : "trade"}`}
-                          className={rowBg}
-                        >
-                          <td className="py-3.5 px-4 font-mono font-bold text-slate-700">#{pos.ticket}</td>
-                          <td className="py-3.5 px-4">
-                            <span className={cn(
-                              "inline-block px-2.5 py-0.5 rounded text-[10px] font-bold tracking-wider border shadow-xs",
-                              isBuy
-                                ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                                : "bg-rose-100 text-rose-800 border-rose-300"
-                            )}>
-                              {pos.type}
-                            </span>
-                          </td>
-                          <td className="py-3.5 px-4">
-                            {signalType ? (
-                              <span className={cn(
-                                "inline-block rounded border px-2 py-0.5 text-[10px] font-bold tracking-wider",
-                                signalType === "CHOCH"
-                                  ? "border-purple-300 bg-purple-100 text-purple-800"
-                                  : "border-amber-300 bg-amber-100 text-amber-900"
-                              )}>
-                                {signalType}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">-</span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">{pos.lot_size.toFixed(2)}</td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-900">${pos.entry_price.toFixed(2)}</td>
-                          <td className={cn("py-3.5 px-4 text-right font-mono font-bold", isClosed ? "text-slate-600" : "text-slate-900")}>
-                            {isRejected ? (
-                              <span className="text-slate-400">-</span>
-                            ) : (
-                              <>
-                                {isClosed ? (
-                                  pos.close_reason === "24H_FORCE" ? (
-                                    <span className="text-[10px] text-amber-800 font-bold">24h: </span>
-                                  ) : pos.close_reason === "PROFIT_TARGET" ? (
-                                    <span className="text-[10px] text-sky-800 font-bold">Target: </span>
-                                  ) : (
-                                    <span className="text-[10px] text-slate-500">Exit: </span>
-                                  )
-                                ) : null}
-                                ${pos.current_price.toFixed(2)}
-                              </>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono font-bold text-slate-700">
-                            {isClosed && pos.exit_price != null ? `$${pos.exit_price.toFixed(2)}` : <span className="text-slate-400">-</span>}
-                          </td>
-                          <td className="py-3.5 px-4 font-mono text-[10px] text-slate-600 font-medium whitespace-nowrap">
-                            {pos.entry_time == null
-                              ? "-"
-                              : `${new Date(pos.entry_time * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`}
-                          </td>
-                          <td className="py-3.5 px-4 font-mono text-[10px] text-slate-600 font-medium whitespace-nowrap">
-                            {isClosed && pos.exit_time != null
-                              ? `${new Date(pos.exit_time * 1000).toISOString().slice(0, 16).replace("T", " ")} UTC`
-                              : <span className="text-slate-400">-</span>}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono">
-                            {hasSLChanged ? (
-                              <span className="flex items-center justify-end gap-1.5">
-                                <span className="text-slate-500">${pos.original_sl.toFixed(2)}</span>
-                                <ArrowRight size={10} className="text-slate-400" />
-                                <span className="text-rose-700 font-bold">${pos.sl.toFixed(2)}</span>
-                                {isClosed && pos.close_reason === "SL" && (
-                                  <span className="ml-1 text-[9px] px-1.5 py-0.5 bg-rose-100 text-rose-800 font-bold rounded border border-rose-300">
-                                    Hit SL
-                                  </span>
-                                )}
-                              </span>
-                            ) : (
-                              <span className="flex items-center justify-end gap-1.5">
-                                <span className="text-slate-600 font-medium">${pos.original_sl ? pos.original_sl.toFixed(2) : "-"}</span>
-                                {isClosed && pos.close_reason === "SL" && (
-                                  <span className="ml-1 text-[9px] px-1.5 py-0.5 bg-rose-100 text-rose-800 font-bold rounded border border-rose-300">
-                                    Hit SL
-                                  </span>
-                                )}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-right font-mono">
-                            {(() => {
-                              const tpNumber = pos.tp_history?.length || (pos.expansion_count ? pos.expansion_count + 1 : 1);
-                              const tpBadge = isClosed ? (
-                                pos.close_reason === "TP" ? (
-                                  <span className="ml-1 text-[9px] px-1.5 py-0.5 bg-emerald-100 text-emerald-800 font-bold rounded border border-emerald-300">
-                                    Hit TP {tpNumber}
-                                  </span>
-                                ) : pos.close_reason === "24H_FORCE" ? (
-                                  <span className="ml-1 text-[9px] px-1.5 py-0.5 bg-amber-100 text-amber-900 font-bold rounded border border-amber-300">
-                                    Hit 24h
-                                  </span>
-                                ) : pos.close_reason === "PROFIT_TARGET" ? (
-                                  <span className="ml-1 text-[9px] px-1.5 py-0.5 bg-sky-100 text-sky-900 font-bold rounded border border-sky-300">
-                                    Hit Target USD
-                                  </span>
-                                ) : null
-                              ) : null;
-
-                              if (pos.tp_history && pos.tp_history.length > 1) {
-                                return (
-                                  <div className="flex flex-wrap items-center justify-end gap-1">
-                                    {pos.tp_history.map((val: number, idx: number) => {
-                                      const isLast = idx === pos.tp_history.length - 1;
-                                      return (
-                                        <span key={idx} className="inline-flex items-center gap-1">
-                                          {idx > 0 && <ArrowRight size={10} className="text-slate-400" />}
-                                          <span className={isLast ? "text-emerald-700 font-bold" : "text-slate-500"}>
-                                            ${val.toFixed(2)}
-                                          </span>
-                                        </span>
-                                      );
-                                    })}
-                                    {tpBadge}
-                                  </div>
-                                );
-                              }
-
-                              if (hasTPChanged) {
-                                return (
-                                  <span className="flex items-center justify-end gap-1.5">
-                                    <span className="text-slate-500">${pos.original_tp.toFixed(2)}</span>
-                                    <ArrowRight size={10} className="text-slate-400" />
-                                    <span className="text-emerald-700 font-bold">${pos.tp.toFixed(2)}</span>
-                                    {tpBadge}
-                                  </span>
-                                );
-                              }
-
-                              return (
-                                <span className="flex items-center justify-end gap-1.5">
-                                  <span className="text-slate-600 font-medium">${pos.original_tp ? pos.original_tp.toFixed(2) : "-"}</span>
-                                  {tpBadge}
-                                </span>
-                              );
-                            })()}
-                          </td>
-                          <td className="py-3.5 px-4 text-left font-mono text-[10px] space-y-0.5">
-                            {isRejected ? (
-                              <span className="text-slate-400">-</span>
-                            ) : (
-                              <>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-slate-500 font-semibold">BE:</span>
-                                  {pos.be_trigger_price == null ? (
-                                    <span className="text-slate-400">-</span>
-                                  ) : pos.is_be_active ? (
-                                    <span className="px-1.5 py-0.2 bg-emerald-100 text-emerald-800 border border-emerald-300 rounded font-bold">Active</span>
-                                  ) : (
-                                    <span className="text-slate-700 font-medium">${pos.be_trigger_price.toFixed(2)}</span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-slate-500 font-semibold">TP-Ex:</span>
-                                  {pos.is_tp_maxed ? (
-                                    <span className="px-1.5 py-0.2 bg-rose-100 text-rose-800 border border-rose-300 rounded font-bold text-[9px]">Maxed</span>
-                                  ) : pos.tp_trigger_price == null ? (
-                                    <span className="text-slate-400">-</span>
-                                  ) : (
-                                    <span className="text-sky-800 font-bold">${pos.tp_trigger_price.toFixed(2)}</span>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </td>
-                          <td className="py-3.5 px-4 text-[10px] font-medium text-rose-700">{pos.reject_reason || "-"}</td>
-                          <td className="py-3.5 px-4 text-center">
-                            <div className="flex flex-col items-center gap-1.5">
-                              <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold transition-all duration-300 ${badgeClass}`}>
-                                {pos.status}
-                              </span>
-                              {positionManagementMode === "liquidity" && !isClosed && !isRejected && (
-                                <button type="button" onClick={() => handleLiquidityManualClose(pos)}
-                                  className="cursor-pointer rounded border border-rose-300 bg-rose-50 px-2 py-1 text-[9px] font-bold text-rose-700 hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-                                  aria-label={`Close manual posisi ${pos.ticket}`}>
-                                  Close
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td className={cn(
-                            "py-3.5 px-4 text-right font-mono font-bold text-sm",
-                            isRejected ? "text-slate-500" : isWin ? "text-emerald-700" : "text-rose-700"
-                          )}>
-                            {isWin && !isRejected ? "+" : ""}${pos.pnl.toFixed(2)}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                  {(() => {
-                    const executedPositions = activePositions.filter(p => !p.is_rejected);
-                    const closedPositions = executedPositions.filter(p => p.is_closed);
-                    const openPositions = executedPositions.filter(p => !p.is_closed);
-                    const rejectedPositions = activePositions.filter(p => p.is_rejected);
-
-                    const totalLots = executedPositions.reduce((sum, p) => sum + (p.lot_size || 0), 0);
-                    const totalPnL = executedPositions.reduce((sum, p) => sum + (p.pnl || 0), 0);
-                    const realizedPnL = closedPositions.reduce((sum, p) => sum + (p.pnl || 0), 0);
-
-                    const wins = closedPositions.filter(p => p.pnl > 0).length;
-                    const losses = closedPositions.filter(p => p.pnl < 0).length;
-                    const winRate = (wins + losses) > 0 ? ((wins / (wins + losses)) * 100).toFixed(1) : "0.0";
-                    const isNetWin = totalPnL >= 0;
-
-                    return (
-                      <tfoot className="border-t-2 border-sky-300 bg-sky-50/90 font-bold text-xs text-slate-900">
-                        <tr>
-                          <td colSpan={4} className="py-3 px-4 text-left font-bold text-sky-950">
-                            <div className="flex items-center gap-2">
-                              <span className="text-sky-900"><BarChart3 size={13} className="inline mr-1 -mt-px" aria-hidden="true" />TOTAL REKAPITULASI:</span>
-                              <span className="text-[11px] font-medium text-slate-600">
-                                ({executedPositions.length} Dieksekusi • {rejectedPositions.length} Ditolak)
-                              </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4 text-right font-mono font-bold text-sky-950">
-                            {totalLots.toFixed(2)}
-                          </td>
-                          <td colSpan={7} className="py-3 px-4 text-right font-mono text-[11px] text-slate-600">
-                            <span>Win Rate: </span>
-                            <span className="text-emerald-700 font-bold">{winRate}%</span>
-                            <span className="mx-2">•</span>
-                            <span>Realized: </span>
-                            <span className={realizedPnL >= 0 ? "text-emerald-700 font-bold" : "text-rose-700 font-bold"}>
-                              {realizedPnL >= 0 ? "+" : ""}${realizedPnL.toFixed(2)}
-                            </span>
-                          </td>
-                          <td className={`py-3 px-4 text-right font-mono font-bold text-base ${isNetWin ? "text-emerald-700" : "text-rose-700"}`}>
-                            {isNetWin ? "+" : ""}${totalPnL.toFixed(2)}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    );
-                  })()}
-                </table>
-              </div>
-            )}
-
-            {/* ── Summary Performance Cards Deck ── */}
-            {activePositions.length > 0 && (() => {
-              const executedPositions = activePositions.filter(p => !p.is_rejected);
-              const closedPositions = executedPositions.filter(p => p.is_closed);
-              const openPositions = executedPositions.filter(p => !p.is_closed);
-              const rejectedPositions = activePositions.filter(p => p.is_rejected);
-
-              const totalLots = executedPositions.reduce((sum, p) => sum + (p.lot_size || 0), 0);
-              const totalPnL = executedPositions.reduce((sum, p) => sum + (p.pnl || 0), 0);
-
-              const wins = closedPositions.filter(p => p.pnl > 0).length;
-              const losses = closedPositions.filter(p => p.pnl < 0).length;
-              const winRate = (wins + losses) > 0 ? ((wins / (wins + losses)) * 100).toFixed(1) : "0.0";
-              const isNetWin = totalPnL >= 0;
-              const initialBal = strategyParams.initial_balance ?? 1000;
-              const finalEquity = initialBal + totalPnL;
-
-              return (
-                <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <div className="rounded-xl border border-sky-200 bg-white p-3.5 shadow-sm">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-600 font-bold mb-1">
-                      <Target size={13} className="inline mr-1 -mt-px shrink-0 text-sky-600" aria-hidden="true" />Total Posisi
-                    </div>
-                    <div className="flex items-baseline gap-1.5 font-bold text-lg text-slate-900 font-mono">
-                      <span>{activePositions.length}</span>
-                      <span className="text-xs font-medium text-slate-500">Trade</span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-600 flex items-center gap-1.5 font-medium">
-                      <span className="text-emerald-700 font-bold">{wins}W</span>
-                      <span>•</span>
-                      <span className="text-rose-700 font-bold">{losses}L</span>
-                      <span>•</span>
-                      <span className="text-slate-600">{openPositions.length} Open</span>
-                      {rejectedPositions.length > 0 && (
-                        <>
-                          <span>•</span>
-                          <span className="text-rose-700 font-bold">{rejectedPositions.length} Rej</span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-sky-200 bg-white p-3.5 shadow-sm">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-600 font-bold mb-1">
-                      <BarChart3 size={13} className="inline mr-1 -mt-px shrink-0 text-sky-600" aria-hidden="true" />Win Rate
-                    </div>
-                    <div className="flex items-baseline gap-1.5 font-bold text-lg text-emerald-700 font-mono">
-                      <span>{winRate}%</span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-600 font-medium">
-                      {wins} Menang dari {wins + losses} Posisi Closed
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl border border-sky-200 bg-white p-3.5 shadow-sm">
-                    <div className="text-[10px] uppercase tracking-wider text-slate-600 font-bold mb-1">
-                      <Package size={13} className="inline mr-1 -mt-px shrink-0 text-sky-600" aria-hidden="true" />Volume Lot
-                    </div>
-                    <div className="flex items-baseline gap-1.5 font-bold text-lg text-sky-950 font-mono">
-                      <span>{totalLots.toFixed(2)}</span>
-                      <span className="text-xs font-medium text-slate-500">Lot</span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-600 font-medium">
-                      Rata-rata: {executedPositions.length > 0 ? (totalLots / executedPositions.length).toFixed(2) : "0.00"} Lot/Trade
-                    </div>
-                  </div>
-
-                  <div className={cn(
-                    "rounded-xl border p-3.5 shadow-sm bg-white",
-                    isNetWin
-                      ? "border-emerald-300"
-                      : "border-rose-300"
-                  )}>
-                    <div className="text-[10px] uppercase tracking-wider text-slate-600 font-bold mb-1">
-                      <Wallet size={13} className="inline mr-1 -mt-px shrink-0 text-sky-600" aria-hidden="true" />Total Net Profit
-                    </div>
-                    <div className={cn(
-                      "flex items-baseline gap-1.5 font-bold text-lg font-mono",
-                      isNetWin ? "text-emerald-700" : "text-rose-700"
-                    )}>
-                      <span>{isNetWin ? "+" : ""}${totalPnL.toFixed(2)}</span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-slate-600 flex items-center justify-between font-medium">
-                      <span>Saldo Akhir:</span>
-                      <span className="font-mono font-bold text-slate-950">${finalEquity.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* â”€â”€ Strategy Settings & Parameters â”€â”€ */}
-        {replayData && (
-          <section className="flex-shrink-0 rounded-xl border border-blue-200/80 bg-white/70 p-5 shadow-[0_8px_32px_rgba(0,0,0,.28)]">
-            <button
-              type="button"
-              onClick={() => setIsStrategyPanelOpen((open) => !open)}
-              aria-expanded={isStrategyPanelOpen}
-              className="flex w-full cursor-pointer items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
-            >
-              <span className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
-                <span className="flex h-7 w-7 items-center justify-center rounded-md border border-cyan-500/25 bg-cyan-500/10 text-cyan-400">
-                  <Settings className="h-4 w-4" />
-                </span>
-                Strategy Settings &amp; Parameters
-              </span>
-              <span className="flex items-center gap-1.5 rounded border border-blue-200 bg-[#F0F6FF]/60 px-2 py-1 text-[10px] font-semibold text-slate-500">
-                {isStrategyPanelOpen ? "Tutup Panel" : "Buka Panel"}
-                <ChevronDown
-                  className={cn("h-3 w-3 transition-transform duration-200", isStrategyPanelOpen && "rotate-180")}
-                  aria-hidden="true"
-                />
-              </span>
-            </button>
-
-            {isStrategyPanelOpen && (
-              <div className="mt-5 border-t border-blue-200/70 pt-5">
-                <div className="mb-4 grid gap-3 rounded-lg border border-slate-200 bg-slate-50/80 p-3 sm:grid-cols-[1fr_auto] sm:items-center">
-                  <div>
-                    <div className="text-[10px] font-bold uppercase text-slate-500">Position Management Mode</div>
-                    <p className="mt-1 text-[10px] leading-relaxed text-slate-600">
-                      {positionManagementMode === "original"
-                        ? "Parameter Asli mengendalikan breakeven, trailing SL, TP expansion, dan force close."
-                        : positionManagementMode === "three-brain"
-                          ? "Three-Brain mengendalikan protect, target extension, dan exit berdasarkan evaluasi per candle."
-                          : "Engine Liquidity memakai entry dan SL Parameter Asli. Target liquidity hanya visual; close profit dilakukan manual."}
-                    </p>
-                  </div>
-                  <div className="flex rounded-md border border-slate-300 bg-white p-1" role="radiogroup" aria-label="Position management mode">
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={positionManagementMode === "original"}
-                      onClick={() => setPositionManagementMode("original")}
-                      className={cn(
-                        "cursor-pointer rounded px-3 py-2 text-left text-[10px] font-bold transition",
-                        positionManagementMode === "original"
-                          ? "bg-slate-900 text-white shadow-sm"
-                          : "text-slate-500 hover:bg-slate-100"
-                      )}
-                    >
-                      <span className="block">Parameter Asli</span>
-                      <span className={cn("block text-[8px] font-medium", positionManagementMode === "original" ? "text-slate-300" : "text-slate-400")}>Original Engine</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={positionManagementMode === "three-brain"}
-                      onClick={() => setPositionManagementMode("three-brain")}
-                      className={cn(
-                        "cursor-pointer rounded px-3 py-2 text-left text-[10px] font-bold transition",
-                        positionManagementMode === "three-brain"
-                          ? "bg-violet-700 text-white shadow-sm"
-                          : "text-slate-500 hover:bg-violet-50 hover:text-violet-700"
-                      )}
-                    >
-                      <span className="block">Three-Brain</span>
-                      <span className={cn("block text-[8px] font-medium", positionManagementMode === "three-brain" ? "text-violet-200" : "text-violet-500")}>Execution Engine</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={positionManagementMode === "liquidity"}
-                      onClick={() => setPositionManagementMode("liquidity")}
-                      className={cn(
-                        "cursor-pointer rounded px-3 py-2 text-left text-[10px] font-bold transition",
-                        positionManagementMode === "liquidity"
-                          ? "bg-cyan-700 text-white shadow-sm"
-                          : "text-slate-500 hover:bg-cyan-50 hover:text-cyan-700"
-                      )}
-                    >
-                      <span className="block">Engine Liquidity</span>
-                      <span className={cn("block text-[8px] font-medium", positionManagementMode === "liquidity" ? "text-cyan-100" : "text-cyan-600")}>Target Probability</span>
-                    </button>
-                  </div>
-                </div>
-                {positionManagementMode === "liquidity" && (
-                  <div className="mb-4 rounded-lg border border-cyan-200 bg-cyan-50/50 p-3">
-                    <div className="mb-2 text-[10px] font-bold uppercase text-cyan-900">Sumber Target Aktif</div>
-                    <div className="grid gap-x-4 sm:grid-cols-2 lg:grid-cols-3">
-                      {([
-                        ["PDH / PDL", "pdhPdl"], ["PWH / PWL", "pwhPwl"], ["Session High / Low", "session"],
-                        ["EQH / EQL", "equalHighLow"], ["Clear Swing", "clearSwing"], ["Imbalance / FVG", "fvg"],
-                      ] as const).map(([label, key]) => (
-                        <EntryToggle key={key} label={label} checked={liquidityTargetToggles[key]}
-                          onChange={() => setLiquidityTargetToggles((previous) => ({ ...previous, [key]: !previous[key] }))} />
-                      ))}
-                    </div>
-                  </div>
-                )}
-                {positionManagementComparison && (
-                  <div className="mb-4 grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
-                    {([
-                      ["Parameter Asli", positionManagementComparison.original, "slate", "original"],
-                      ["Three-Brain", positionManagementComparison.threeBrain, "violet", "three-brain"],
-                      ["Engine Liquidity", positionManagementComparison.liquidity, "cyan", "liquidity"],
-                    ] as const).map(([label, result, tone, mode]) => (
-                      <div
-                        key={label}
-                        className={cn(
-                          "rounded-md border bg-white p-3",
-                          tone === "violet" ? "border-violet-200" : tone === "cyan" ? "border-cyan-200" : "border-slate-200"
-                        )}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold text-slate-700">{label}</span>
-                          <span className={cn(
-                            "rounded px-1.5 py-0.5 text-[8px] font-bold uppercase",
-                            positionManagementMode === mode
-                              ? tone === "violet" ? "bg-violet-100 text-violet-700" : tone === "cyan" ? "bg-cyan-100 text-cyan-700" : "bg-slate-200 text-slate-700"
-                              : "bg-slate-100 text-slate-400"
-                          )}>
-                            {positionManagementMode === mode ? "Active" : "Compared"}
-                          </span>
-                        </div>
-                        <div className={cn(
-                          "mt-2 font-mono text-lg font-black",
-                          result.netProfit >= 0 ? "text-emerald-700" : "text-rose-700"
-                        )}>
-                          {result.netProfit >= 0 ? "+" : ""}{result.netProfit.toFixed(2)} USD
-                        </div>
-                        <div className="mt-1 text-[9px] font-medium text-slate-500">
-                          Win rate {result.winRate.toFixed(1)}% | {result.wins}W / {result.losses}L
-                        </div>
-                        {tone === "violet" && (
-                          <div className="mt-1 text-[9px] font-semibold text-violet-700">
-                            {result.threeBrainExits} guarded exit Otak 3
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                    <div className={cn(
-                      "flex min-h-20 flex-col justify-center rounded-md border p-3",
-                      positionManagementComparison.deltaNetProfit >= 0
-                        ? "border-emerald-200 bg-emerald-50"
-                        : "border-rose-200 bg-rose-50"
-                    )}>
-                      <div className="text-[9px] font-bold uppercase text-slate-500">Three-Brain Delta</div>
-                      <div className={cn(
-                        "mt-1 font-mono text-base font-black",
-                        positionManagementComparison.deltaNetProfit >= 0 ? "text-emerald-700" : "text-rose-700"
-                      )}>
-                        {positionManagementComparison.deltaNetProfit >= 0 ? "+" : ""}{positionManagementComparison.deltaNetProfit.toFixed(2)} USD
-                      </div>
-                    </div>
-                    <div className={cn(
-                      "flex min-h-20 flex-col justify-center rounded-md border p-3",
-                      positionManagementComparison.deltaWinRate >= 0
-                        ? "border-emerald-200 bg-emerald-50"
-                        : "border-rose-200 bg-rose-50"
-                    )}>
-                      <div className="text-[9px] font-bold uppercase text-slate-500">Win Rate Delta</div>
-                      <div className={cn(
-                        "mt-1 font-mono text-base font-black",
-                        positionManagementComparison.deltaWinRate >= 0 ? "text-emerald-700" : "text-rose-700"
-                      )}>
-                        {positionManagementComparison.deltaWinRate >= 0 ? "+" : ""}{positionManagementComparison.deltaWinRate.toFixed(1)}%
-                      </div>
-                    </div>
-                  </div>
-                )}
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-[#F0F6FF]/70 p-2">
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setStrategyParameterSlide(0)}
-                      disabled={strategyParameterSlide === 0}
-                      aria-label="Buka slide parameter sebelumnya"
-                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-blue-200 bg-white text-slate-700 transition hover:border-cyan-400 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStrategyParameterSlide(1)}
-                      disabled={strategyParameterSlide === 1}
-                      aria-label="Buka slide parameter berikutnya"
-                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-blue-200 bg-white text-slate-700 transition hover:border-cyan-400 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <span className="font-mono text-[10px] font-bold text-slate-500">
-                      {strategyParameterSlide + 1} / 2
-                    </span>
-                  </div>
-                  <div className="flex rounded-md border border-blue-200 bg-white p-1" role="tablist" aria-label="Slide strategy parameters">
-                    {(["Parameter Asli", "Three-Brain"] as const).map((label, index) => (
-                      <button
-                        key={label}
-                        type="button"
-                        role="tab"
-                        aria-selected={strategyParameterSlide === index}
-                        onClick={() => setStrategyParameterSlide(index as 0 | 1)}
-                        className={cn(
-                          "cursor-pointer rounded px-3 py-1.5 text-[10px] font-bold transition",
-                          strategyParameterSlide === index
-                            ? "bg-blue-600 text-white shadow-sm"
-                            : "text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {strategyParameterSlide === 0 ? (
-                  <div className="space-y-3" role="tabpanel" aria-label="Parameter strategi asli">
-                  <div className="flex items-center gap-1.5 border-b border-blue-200/50 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    <Target className="h-3.5 w-3.5 text-fuchsia-400" />
-                    Trend &amp; Cycle Schema Map
-                  </div>
-                  <StructureSchemaMap params={entryFilterParams} />
-                  <div className="grid border-t border-blue-200/50 lg:grid-cols-2">
-                    {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
-                    {/* â”€â”€ KOLOM KIRI: ENTRY, FILTER & AI ANALYSIS â”€â”€ */}
-                    {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
-                    <div className="divide-y divide-slate-800/50 py-2 lg:pr-5">
-                      {/* 1. Entry Settings & Structure */}
-                      <div className="px-1 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Entry Settings &amp; Structure
-                      </div>
-                      <EntryToggle
-                        label="CHoCH Entries"
-                        description="Change of Character patterns"
-                        checked={entryFilterParams.entry_choch}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, entry_choch: !prev.entry_choch }))}
-                        disabled={isAutoDecisionActive}
-                        disabledReason={isAutoDecisionActive ? "Nonaktif â€” LLM auto-thinking aktif" : undefined}
-                      />
-                      <EntryToggle
-                        label="BOS Cycle 1 Entries"
-                        description="First BOS after CHoCH"
-                        checked={entryFilterParams.entry_bos}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, entry_bos: !prev.entry_bos }))}
-                        disabled={isAutoDecisionActive}
-                        disabledReason={isAutoDecisionActive ? "Nonaktif â€” LLM auto-thinking aktif" : undefined}
-                      />
-                      <EntryToggle
-                        label="BOS Cycle 2+ Entries"
-                        description="Second and subsequent BOS cycles"
-                        checked={entryFilterParams.entry_bos_cycle_2_plus}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, entry_bos_cycle_2_plus: !prev.entry_bos_cycle_2_plus }))}
-                        disabled={isAutoDecisionActive}
-                        disabledReason={isAutoDecisionActive ? "Nonaktif â€” LLM auto-thinking aktif" : undefined}
-                      />
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Max Cycle BOS</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">0 means unlimited cycles</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          aria-label="Max Cycle BOS"
-                          value={maxBosCycleInput}
-                          onChange={(event) => {
-                            const digits = event.target.value.replace(/\D/g, "");
-                            const normalized = digits === "" ? "" : String(Number(digits));
-                            setMaxBosCycleInput(normalized);
-                            if (normalized === "") return;
-                            const value = Number(normalized);
-                            setEntryFilterParams((prev) => ({ ...prev, max_bos_cycle: value }));
-                          }}
-                          onBlur={() => {
-                            if (maxBosCycleInput !== "") return;
-                            setMaxBosCycleInput("0");
-                            setEntryFilterParams((prev) => ({ ...prev, max_bos_cycle: 0 }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-
-                      {/* 2. EA Trend & Entry Filters */}
-                      <div className="px-1 pt-4 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        EA Trend &amp; Entry Filters
-                      </div>
-                      <EntryToggle
-                        label="H1 EMA200 Filter"
-                        description="H1 close must be above/below EMA200 by trade direction"
-                        checked={entryFilterParams.h1_ema200_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, h1_ema200_filter: !prev.h1_ema200_filter }))}
-                      />
-                      <EntryToggle
-                        label="H4 EMA Filter"
-                        description="H4 EMA trend with EA gap threshold"
-                        checked={entryFilterParams.h4_ema_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, h4_ema_filter: !prev.h4_ema_filter }))}
-                      />
-                      <EntryToggle
-                        label="EMA Slope Filter"
-                        description="M15 EMA200 must move in the trade direction"
-                        checked={entryFilterParams.ema_slope_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, ema_slope_filter: !prev.ema_slope_filter }))}
-                      />
-                      <EntryToggle
-                        label="Body Ratio Filter"
-                        description="M15 candle body must be at least 40% of its range"
-                        checked={entryFilterParams.body_ratio_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, body_ratio_filter: !prev.body_ratio_filter }))}
-                      />
-                      <EntryToggle
-                        label="Session Filter"
-                        description="Block entries recorded at 01:00 UTC"
-                        checked={entryFilterParams.session_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, session_filter: !prev.session_filter }))}
-                      />
-                      <EntryToggle
-                        label=" EMA Stretch Filter"
-                        description="Peringatkan/HOLD jika jarak harga >3.5x ATR dari M15 EMA200"
-                        checked={entryFilterParams.ema_stretch_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, ema_stretch_filter: !prev.ema_stretch_filter }))}
-                      />
-                      <EntryToggle
-                        label=" BOS Cycle Stage Filter"
-                        description="Peringatkan/HOLD jika sudah mencapai BOS ke-4+ berturut-turut tanpa pullback"
-                        checked={entryFilterParams.bos_cycle_filter}
-                        onChange={() => setEntryFilterParams((prev) => ({ ...prev, bos_cycle_filter: !prev.bos_cycle_filter }))}
-                      />
-
-                      {/* 3. Mesin Keputusan & AI Analysis */}
-                      <div className="px-1 pt-4 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Mesin Keputusan &amp; AI Analysis
-                      </div>
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-cyan-300">
-                            <Settings size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />SmartRule Engine
-                            <StrategyTooltip
-                              fungsi="Menggunakan aturan baku Smart Money Concepts (SMC) dan filter teknikal deterministik secara instan tanpa memanggil AI."
-                              contoh="Entry otomatis dievaluasi berdasarkan break struktur CHoCH/BOS dan filter EMA200."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Eksekusi deterministik cepat berbasis aturan indikator &amp; filter
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={decisionEngine === "rule"}
-                          aria-label="Aktifkan SmartRule Engine"
-                          onClick={() => {
-                            setDecisionEngine((prev) => (prev === "rule" ? "off" as any : "rule"));
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70",
-                            decisionEngine === "rule" ? "border-cyan-400/50 bg-cyan-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              decisionEngine === "rule" ? "translate-x-4 bg-cyan-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-purple-300">
-                            <Brain size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />LLM 7-Step Reasoning
-                            <StrategyTooltip
-                              fungsi="AI melakukan analisis kontekstual mendalam melalui 7 tahapan: Regime, Structure, Catalyst, Risk Asymmetry, Path Dependency, Decision, & Invalidation."
-                              contoh="Menganalisis multi-timeframe M15/H1/H4 dan memberikan justifikasi komprehensif sebelum merumuskan trade setup."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Analisis institusional mendalam 7 langkah berbasis AI multi-tier
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={decisionEngine === "llm"}
-                          aria-label="Aktifkan LLM 7-Step Reasoning"
-                          onClick={() => {
-                            setDecisionEngine((prev) => (prev === "llm" ? "off" as any : "llm"));
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70",
-                            decisionEngine === "llm" ? "border-purple-400/50 bg-purple-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              decisionEngine === "llm" ? "translate-x-4 bg-purple-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-purple-300">
-                            <Bot size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Gunakan LLM untuk SL/TP/Lot
-                            <StrategyTooltip
-                              fungsi="Saat terdeteksi struktur CHoCH atau BOS, AI langsung menganalisis dan memunculkan kartu rekomendasi setup posisi (Signal, SL, TP, & Lot) di Daftar Posisi dengan tombol Eksekusi dan Tolak."
-                              contoh="Struktur CHoCH muncul â†’ LLM thinking â†’ Muncul kartu rekomendasi BUY, SL $4419.70, TP $4509.60, Lot 0.01 â†’ Anda klik 'Eksekusi' untuk membuka posisi atau 'Tolak'."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Auto-thinking saat CHoCH/BOS dengan kartu rekomendasi SL, TP, &amp; Lot
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={useLLMSetup}
-                          aria-label="Gunakan LLM untuk SL/TP/Lot"
-                          onClick={() => {
-                            setUseLLMSetup((prev) => {
-                              const next = !prev;
-                              setAutoDecisionEnabled(next);
-                              return next;
-                            });
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70",
-                            useLLMSetup ? "border-purple-400/50 bg-purple-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              useLLMSetup ? "translate-x-4 bg-purple-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      {/* 4. Chart Visuals & SMC Elements */}
-                      <div className="px-1 pt-4 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Chart Visuals &amp; SMC Elements
-                      </div>
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-purple-300">
-                            <Tag size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Visual Supply &amp; Demand
-                            <StrategyTooltip
-                              fungsi="Menampilkan zona Order Block / Resistance (Ungu) dan Support (Emas) berdasarkan struktur pasar secara visual di grafik tanpa bertubrukan dengan warna SL (Merah) dan TP (Hijau)."
-                              contoh="Puncak swing high membentuk kotak Ungu Supply Zone. Lembah swing low membentuk kotak Emas Demand Zone."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Kotak Supply / Resistance (Ungu) &amp; Demand / Support (Emas)
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.show_supply_demand}
-                          aria-label="Tampilkan Visual Supply & Demand"
-                          onClick={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_supply_demand;
-                              if (supplyDemandPrimitiveRef.current) {
-                                supplyDemandPrimitiveRef.current.setVisible(next);
-                              }
-                              return { ...prev, show_supply_demand: next };
-                            });
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-400/70",
-                            strategyParams.show_supply_demand ? "border-purple-400/50 bg-purple-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.show_supply_demand ? "translate-x-4 bg-purple-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-sky-300">
-                            <Target size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Equal High / Low (EQH / EQL)
-                            <StrategyTooltip
-                              fungsi="Menampilkan cluster minimal 2 swing high atau swing low terkonfirmasi dengan rentang harga maksimum 1.50 USD."
-                              contoh="Dua swing high berdekatan tampil sebagai garis ganda Cyan berlabel EQH x2. Sentuhan ketiga mengubah counter menjadi EQH x3."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Garis ganda Cyan, toleransi 150 poin (1.50 USD)
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.show_liquidity_pools}
-                          aria-label="Tampilkan Equal High dan Equal Low"
-                          onClick={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_liquidity_pools;
-                              if (liquidityPoolsPrimitiveRef.current) {
-                                liquidityPoolsPrimitiveRef.current.setVisible(next);
-                              }
-                              return { ...prev, show_liquidity_pools: next };
-                            });
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/70",
-                            strategyParams.show_liquidity_pools ? "border-sky-400/50 bg-sky-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.show_liquidity_pools ? "translate-x-4 bg-sky-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-slate-300">
-                            <MapPin size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Clear Swing Liquidity
-                            <StrategyTooltip
-                              fungsi="Menampilkan maksimal 5 level unmitigated terdekat per sisi dari swing fractal 5 candle terkonfirmasi pada M15, H1, atau H4."
-                              contoh="M15 BSL menandai likuiditas di atas swing high. H1 SSL menandai likuiditas di bawah swing low. Level hilang setelah harga memperdagangkannya."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Magnet minor BSL / SSL yang belum tersapu
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.show_clear_swings}
-                          aria-label="Tampilkan Clear Swing Liquidity"
-                          onClick={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_clear_swings;
-                              clearSwingPrimitiveRef.current?.setVisible(next);
-                              return { ...prev, show_clear_swings: next };
-                            });
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/70",
-                            strategyParams.show_clear_swings ? "border-slate-400/50 bg-slate-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.show_clear_swings ? "translate-x-4 bg-slate-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-slate-300">
-                            <Layers size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Fair Value Gap
-                            <StrategyTooltip
-                              fungsi="Menampilkan imbalance tiga candle terkonfirmasi yang belum tertutup, dengan filter minimum 0.30 x ATR untuk mengurangi noise."
-                              contoh="Bull FVG terbentuk saat low candle ketiga > high candle pertama. Bear FVG terbentuk saat high candle ketiga < low candle pertama."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Zona rebalancing menyusut mengikuti fill
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.show_fvg}
-                          aria-label="Tampilkan Fair Value Gap"
-                          onClick={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_fvg;
-                              fvgPrimitiveRef.current?.setVisible(next);
-                              return { ...prev, show_fvg: next };
-                            });
-                          }}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-400/70",
-                            strategyParams.show_fvg ? "border-blue-400/50 bg-blue-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.show_fvg ? "translate-x-4 bg-blue-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-slate-300">
-                            <Target size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Probability Target Radar
-                            <StrategyTooltip
-                              fungsi="Observer mandiri untuk bias arah, ranking magnet, peluang target lebih dahulu daripada SL, dan rekomendasi proteksi setelah sweep."
-                              contoh="Probability hanya tampil jika tersedia minimum 30 sampel barrier historis sebelum replay playhead."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Tidak mengubah Three-Brain atau order
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.show_probability_radar}
-                          aria-label="Tampilkan Probability Target Radar"
-                          onClick={() => setStrategyParams((prev) => ({
-                            ...prev,
-                            show_probability_radar: !prev.show_probability_radar,
-                          }))}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70",
-                            strategyParams.show_probability_radar ? "border-cyan-400/50 bg-cyan-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.show_probability_radar ? "translate-x-4 bg-cyan-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      {/* 3 Toggle Baru Slide ON/OFF: PDH/L, PWH/L, Session H/L */}
-                      <div className="my-2 space-y-1 rounded-lg border border-slate-200 bg-slate-50/60 p-2">
-                        <div className="flex items-center justify-between px-1 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                          <span>SMC Liquidity Levels</span>
-                          <span className="text-[9px] font-semibold text-slate-400">Slide On / Off</span>
-                        </div>
-
-                        <SlideOnOffToggle
-                          label="PDH/L (Daily High & Low)"
-                          badgeText="D-1"
-                          description="Garis horizontal level Previous Day High & Low Sapphire Blue dengan status real-time FRESH, SWEPT ⚡, dan BROKEN."
-                          checked={strategyParams.show_pdh_pdl}
-                          onChange={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_pdh_pdl;
-                              if (liquidityLevelsPrimitiveRef.current) {
-                                liquidityLevelsPrimitiveRef.current.setVisible(next || prev.show_pwh_pwl || prev.show_session_hl);
-                              }
-                              return { ...prev, show_pdh_pdl: next };
-                            });
-                          }}
-                          accent="sky"
-                          tooltipFungsi="Menampilkan garis level Previous Day High (PDH) dan Previous Day Low (PDL) dengan badge pill Sapphire Blue dan update status real-time."
-                          tooltipContoh="Garis Sapphire Blue PDH/PDL dari jam 00:00 server. Berubah kuning saat tertembus ekor (Swept), dan hijau transparan saat tembus body candle (Broken)."
-                        />
-
-                        <SlideOnOffToggle
-                          label="PWH/L (Weekly High & Low)"
-                          badgeText="W-1"
-                          description="Garis horizontal level Previous Week High & Low Royal Purple dengan pill status mingguan."
-                          checked={strategyParams.show_pwh_pwl}
-                          onChange={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_pwh_pwl;
-                              if (liquidityLevelsPrimitiveRef.current) {
-                                liquidityLevelsPrimitiveRef.current.setVisible(next || prev.show_pdh_pdl || prev.show_session_hl);
-                              }
-                              return { ...prev, show_pwh_pwl: next };
-                            });
-                          }}
-                          accent="purple"
-                          tooltipFungsi="Menampilkan garis level Previous Week High (PWH) dan Previous Week Low (PWL) dengan badge pill Royal Purple dan status real-time."
-                          tooltipContoh="Garis Royal Purple tebal [10, 5] PWH/PWL yang berlaku selama satu minggu penuh. Berubah kuning saat swept dan merah saat broken."
-                        />
-
-                        <SlideOnOffToggle
-                          label="Session H/L (Asia, London, NY)"
-                          badgeText="SESSIONS"
-                          description="Garis level likuiditas sesi Asia (00:00-08:00), London (08:00-14:00), dan NY (14:00-21:00 UTC) beraksen Amber Gold."
-                          checked={strategyParams.show_session_hl}
-                          onChange={() => {
-                            setStrategyParams((prev) => {
-                              const next = !prev.show_session_hl;
-                              if (liquidityLevelsPrimitiveRef.current) {
-                                liquidityLevelsPrimitiveRef.current.setVisible(next || prev.show_pdh_pdl || prev.show_pwh_pwl);
-                              }
-                              return { ...prev, show_session_hl: next };
-                            });
-                          }}
-                          accent="amber"
-                          tooltipFungsi="Menampilkan garis level High & Low dari 3 sesi perdagangan utama: Asia/Tokyo, London, dan New York dengan badge pill Amber Gold."
-                          tooltipContoh="Garis putus-putus halus Amber Gold [4, 4] ASIA H/L, LON H/L, NY H/L. Otomatis disembunyikan di timeframe D1 & W1 untuk kebersihan chart."
-                        />
-                      </div>
-
-                      <EntryToggle
-                        label="MA 20"
-                        description="20-period simple moving average"
-                        checked={isMa20Visible}
-                        onChange={() => setIsMa20Visible((visible) => !visible)}
-                      />
-                      <EntryToggle
-                        label="MA 50"
-                        description="50-period simple moving average"
-                        checked={isMa50Visible}
-                        onChange={() => setIsMa50Visible((visible) => !visible)}
-                      />
-                    </div>
-
-                    {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
-                    {/* â”€â”€ KOLOM KANAN: POSITION, SL/TP, TRAILING, BE & SCALING â”€â”€ */}
-                    {/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */}
-                    <div className="divide-y divide-slate-800/50 border-t border-blue-200/50 py-2 lg:border-l lg:border-t-0 lg:pl-5">
-                      {/* 1. Position & Account Sizing */}
-                      <div className="px-1 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Position &amp; Account Sizing
-                      </div>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Initial Balance ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Modal awal akun replay</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="Initial Balance"
-                          value={initialBalanceInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setInitialBalanceInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const balance = Number(nextValue);
-                            if (!Number.isFinite(balance) || balance < 0) return;
-                            setStrategyParams((prev) => ({ ...prev, initial_balance: balance }));
-                          }}
-                          onBlur={() => {
-                            const balance = Math.max(0, Number(initialBalanceInput) || 1000);
-                            setInitialBalanceInput(String(balance));
-                            setStrategyParams((prev) => ({ ...prev, initial_balance: balance }));
-                          }}
-                          className="h-8 w-24 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Lot Size</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">0 = Auto Risk Manager</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="Lot Size"
-                          value={lotSizeInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setLotSizeInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const lotSize = Math.min(50, Number(nextValue));
-                            if (!Number.isFinite(lotSize)) return;
-                            setStrategyParams((prev) => ({ ...prev, lot_override: lotSize }));
-                          }}
-                          onBlur={() => {
-                            const lotSize = Math.min(50, Math.max(0, Number(lotSizeInput) || 0));
-                            setLotSizeInput(String(lotSize));
-                            setStrategyParams((prev) => ({ ...prev, lot_override: lotSize }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <EntryToggle
-                        label="Force 24h Close"
-                        description="Automatically close open trades after 24 hours"
-                        checked={strategyParams.force_24h_close}
-                        onChange={() => setStrategyParams((prev) => ({ ...prev, force_24h_close: !prev.force_24h_close }))}
-                      />
-                      <EntryToggle
-                        label="Profit Target Exit (USD)"
-                        description="Tutup posisi otomatis saat floating profit mencapai target nominal USD"
-                        checked={strategyParams.enable_profit_target_exit}
-                        onChange={() => setStrategyParams((prev) => ({ ...prev, enable_profit_target_exit: !prev.enable_profit_target_exit }))}
-                      />
-                      {strategyParams.enable_profit_target_exit && (
-                        <label className="flex items-center justify-between gap-4 px-1 py-3 bg-white/50 rounded-md border border-blue-200 my-1">
-                          <span>
-                            <span className="block text-xs font-semibold text-emerald-300">Target Profit Amount ($)</span>
-                            <span className="mt-0.5 block text-[10px] text-slate-500">Nominal profit untuk auto-close (USD)</span>
-                          </span>
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            aria-label="Profit Target Exit Amount"
-                            value={profitTargetExitInput}
-                            onChange={(event) => {
-                              const nextValue = event.target.value.replace(",", ".");
-                              if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                              setProfitTargetExitInput(nextValue);
-                              if (nextValue === "" || nextValue === ".") return;
-                              const val = Math.max(1, Number(nextValue));
-                              setStrategyParams((prev) => ({ ...prev, profit_target_exit_usd: val }));
-                            }}
-                            onBlur={() => {
-                              const val = Math.max(1, Number(profitTargetExitInput) || 300);
-                              setProfitTargetExitInput(String(val));
-                              setStrategyParams((prev) => ({ ...prev, profit_target_exit_usd: val }));
-                            }}
-                            className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-emerald-300 outline-none focus:border-emerald-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                          />
-                        </label>
-                      )}
-
-                      {/* 2. Custom SL, TP & Trailing Stop */}
-                      <div className="px-1 pt-4 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Custom SL, TP &amp; Trailing Stop
-                      </div>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Initial TP Distance ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Target Profit awal (30 USD = 3000 poin)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="Initial TP Distance"
-                          value={initialTpDistInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setInitialTpDistInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(1, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, initial_tp_dist: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(1, Number(initialTpDistInput) || 30);
-                            setInitialTpDistInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, initial_tp_dist: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-emerald-300 outline-none focus:border-emerald-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">SL Safety Buffer ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Jarak aman di luar LL/HH (10 USD = 1000 poin)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="SL Safety Buffer"
-                          value={slSafetyBufferInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setSlSafetyBufferInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(0, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, sl_safety_buffer: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(0, Number(slSafetyBufferInput) || 10);
-                            setSlSafetyBufferInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, sl_safety_buffer: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-rose-300 outline-none focus:border-rose-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Min SL Distance ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Batas minimum jarak SL (15 USD = 1500 poin)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="Min SL Distance"
-                          value={minSlDistInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setMinSlDistInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(1, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, min_sl_dist: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(1, Number(minSlDistInput) || 15);
-                            setMinSlDistInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, min_sl_dist: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-amber-300 outline-none focus:border-amber-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Max SL Distance ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Batas maksimum jarak SL (30 USD = 3000 poin)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="Max SL Distance"
-                          value={maxSlDistInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setMaxSlDistInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(1, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, max_sl_dist: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(1, Number(maxSlDistInput) || 30);
-                            setMaxSlDistInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, max_sl_dist: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-rose-400 outline-none focus:border-rose-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Trailing SL Distance ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Jarak Dynamic Trailing Stop (30 USD = 3000 poin)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="Trailing Distance"
-                          value={trailingDistanceInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setTrailingDistanceInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(1, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, trailing_distance: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(1, Number(trailingDistanceInput) || 30);
-                            setTrailingDistanceInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, trailing_distance: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">TP Expansion Trigger ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Sisa jarak ke TP untuk melebarkan target ($10)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="TP Trigger"
-                          value={tpTriggerInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setTpTriggerInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(1, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, tp_trigger: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(1, Number(tpTriggerInput) || 10);
-                            setTpTriggerInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, tp_trigger: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-amber-300 outline-none focus:border-amber-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">TP Expansion Amount ($)</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">Tambahan jarak saat TP diperlebar ($20)</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          aria-label="TP Ekspansi"
-                          value={tpEkspansiInput}
-                          onChange={(event) => {
-                            const nextValue = event.target.value.replace(",", ".");
-                            if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                            setTpEkspansiInput(nextValue);
-                            if (nextValue === "" || nextValue === ".") return;
-                            const val = Math.max(1, Number(nextValue));
-                            setStrategyParams((prev) => ({ ...prev, tp_ekspansi: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Math.max(1, Number(tpEkspansiInput) || 20);
-                            setTpEkspansiInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, tp_ekspansi: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-amber-300 outline-none focus:border-amber-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-                      <label className="flex items-center justify-between gap-4 px-1 py-3">
-                        <span>
-                          <span className="block text-xs font-semibold text-slate-800">Max TP Expansion Count</span>
-                          <span className="mt-0.5 block text-[10px] text-slate-500">0 = Unlimited expansion</span>
-                        </span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          aria-label="Max Ekspansi"
-                          value={maxEkspansiInput}
-                          onChange={(event) => {
-                            const digits = event.target.value.replace(/\D/g, "");
-                            setMaxEkspansiInput(digits);
-                            if (digits === "") return;
-                            const val = Number(digits);
-                            setStrategyParams((prev) => ({ ...prev, max_ekspansi: val }));
-                          }}
-                          onBlur={() => {
-                            const val = Number(maxEkspansiInput) || 0;
-                            setMaxEkspansiInput(String(val));
-                            setStrategyParams((prev) => ({ ...prev, max_ekspansi: val }));
-                          }}
-                          className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-slate-600 outline-none focus:border-slate-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                        />
-                      </label>
-
-                      {/* 3. Break-Even Protection */}
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-slate-800">
-                            Break-Even (BE) Lock
-                            <StrategyTooltip
-                              fungsi="Mengunci SL ke atas harga entry saat running profit telah mencapai target trigger, melindungi posisi dari pembalikan arah."
-                              contoh="Profit sudah mencapai $15.00 â†’ SL otomatis digeser ke Entry + $1.00."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Kunci SL ke harga entry saat profit tertentu tercapai
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.enable_breakeven}
-                          aria-label="Aktifkan Break-Even Lock"
-                          onClick={() => setStrategyParams((prev) => ({ ...prev, enable_breakeven: !prev.enable_breakeven }))}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70",
-                            strategyParams.enable_breakeven ? "border-cyan-400/50 bg-cyan-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.enable_breakeven ? "translate-x-4 bg-cyan-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-
-                      {strategyParams.enable_breakeven && (
-                        <>
-                          <label className="flex items-center justify-between gap-4 px-1 py-3">
-                            <span>
-                              <span className="block text-xs font-semibold text-slate-800">BE Trigger Profit ($)</span>
-                              <span className="mt-0.5 block text-[10px] text-slate-500">Jarak profit running untuk memicu BE ($15)</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label="BE Trigger"
-                              value={beTriggerInput}
-                              onChange={(event) => {
-                                const nextValue = event.target.value.replace(",", ".");
-                                if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                setBeTriggerInput(nextValue);
-                                if (nextValue === "" || nextValue === ".") return;
-                                const val = Math.max(1, Number(nextValue));
-                                setStrategyParams((prev) => ({ ...prev, breakeven_trigger: val }));
-                              }}
-                              onBlur={() => {
-                                const val = Math.max(1, Number(beTriggerInput) || 15);
-                                setBeTriggerInput(String(val));
-                                setStrategyParams((prev) => ({ ...prev, breakeven_trigger: val }));
-                              }}
-                              className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                          </label>
-                          <label className="flex items-center justify-between gap-4 px-1 py-3">
-                            <span>
-                              <span className="block text-xs font-semibold text-slate-800">BE Buffer Profit ($)</span>
-                              <span className="mt-0.5 block text-[10px] text-slate-500">Jarak aman SL di atas entry ($1.00)</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label="BE Buffer"
-                              value={beBufferInput}
-                              onChange={(event) => {
-                                const nextValue = event.target.value.replace(",", ".");
-                                if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                setBeBufferInput(nextValue);
-                                if (nextValue === "" || nextValue === ".") return;
-                                const val = Math.max(0, Number(nextValue));
-                                setStrategyParams((prev) => ({ ...prev, breakeven_buffer: val }));
-                              }}
-                              onBlur={() => {
-                                const val = Math.max(0, Number(beBufferInput) || 1);
-                                setBeBufferInput(String(val));
-                                setStrategyParams((prev) => ({ ...prev, breakeven_buffer: val }));
-                              }}
-                              className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                          </label>
-                        </>
-                      )}
-
-                      {/* 4. Price-Ratio Scaling */}
-                      <div className="px-1 pt-4 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        Price-Ratio Scaling (Multi-Price Level)
-                      </div>
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-emerald-300">
-                            <Scale size={13} className="inline mr-1 -mt-px shrink-0" aria-hidden="true" />Price-Ratio Dynamic Scaling (Opsi 1)
-                            <StrategyTooltip
-                              fungsi="Menyesuaikan jarak SL, TP, buffer ayunan struktur, dan ukuran lot secara proporsional dari harga patokan dasar (mis. 2000 USD). Menjaga risiko dolar ($) tetap konstan di semua era harga Gold (1000 vs 2000 vs 5000 USD) tanpa lagging indikator."
-                              contoh="Harga Emas $5000 (2.5x dari $2000) â†’ SL & TP otomatis melebar 2.5x ($75), lot mengecil dari 0.05 ke 0.02 â†’ Total risiko kerugian tetap konstan $150 USD."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Skalakan SL, TP &amp; Lot proporsional terhadap harga pasar (Risiko $ konstan)
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.use_price_ratio_scaling}
-                          aria-label="Gunakan Price-Ratio Dynamic Scaling"
-                          onClick={() => setStrategyParams((prev) => ({ ...prev, use_price_ratio_scaling: !prev.use_price_ratio_scaling }))}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70",
-                            strategyParams.use_price_ratio_scaling ? "border-emerald-400/50 bg-emerald-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.use_price_ratio_scaling ? "translate-x-4 bg-emerald-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-                      {strategyParams.use_price_ratio_scaling && (
-                        <>
-                          <label className="flex items-center justify-between gap-4 px-1 py-3">
-                            <span>
-                              <span className="block text-xs font-semibold text-slate-800">Base Reference Price ($)</span>
-                              <span className="mt-0.5 block text-[10px] text-slate-500">Harga patokan dasar (1.0x skala, default 2000)</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label="Base Reference Price"
-                              value={baseRefPriceInput}
-                              onChange={(event) => {
-                                const nextValue = event.target.value.replace(",", ".");
-                                if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                setBaseRefPriceInput(nextValue);
-                                if (nextValue === "" || nextValue === ".") return;
-                                const val = Math.max(100, Number(nextValue));
-                                setStrategyParams((prev) => ({ ...prev, base_reference_price: val }));
-                              }}
-                              onBlur={() => {
-                                const val = Math.max(100, Number(baseRefPriceInput) || 2000);
-                                setBaseRefPriceInput(String(val));
-                                setStrategyParams((prev) => ({ ...prev, base_reference_price: val }));
-                              }}
-                              className="h-8 w-24 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-emerald-300 outline-none focus:border-emerald-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                          </label>
-
-                          {/* âš¡ Quick Presets Range Harga XAUUSD */}
-                          <div className="mt-1 mb-3 rounded-xl border border-cyan-500/25 bg-cyan-950/20 p-2.5">
-                            <div className="mb-2 flex items-center justify-between">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-cyan-300 flex items-center gap-1.5">
-                                <Zap size={13} className="inline mr-1 -mt-px" aria-hidden="true" />Quick Presets Range Emas (Data Teruji)
-                              </span>
-                              <span className="text-[9px] text-slate-500">Auto-fill SL, TP &amp; Lot</span>
-                            </div>
-                            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                              {[
-                                {
-                                  key: "1500-2000",
-                                  label: "1.500 - 2.000",
-                                  sub: "Era 2020-21",
-                                  base: 1650,
-                                  lot: 0.05,
-                                  tp: 25,
-                                  slMin: 12,
-                                  slMax: 25,
-                                  trail: 25,
-                                  buf: 8,
-                                  trig: 8,
-                                  exp: 15,
-                                  badge: "+1.3k$",
-                                },
-                                {
-                                  key: "2000",
-                                  label: "2.000 (Standard)",
-                                  sub: "Universal",
-                                  base: 2000,
-                                  lot: 0.05,
-                                  tp: 40,
-                                  slMin: 15,
-                                  slMax: 30,
-                                  trail: 30,
-                                  buf: 10,
-                                  trig: 10,
-                                  exp: 20,
-                                  badge: "+5.9k$",
-                                },
-                                {
-                                  key: "3500",
-                                  label: "3.500 (Mid)",
-                                  sub: "Era 2024-25",
-                                  base: 3500,
-                                  lot: 0.05,
-                                  tp: 45,
-                                  slMin: 22,
-                                  slMax: 45,
-                                  trail: 45,
-                                  buf: 15,
-                                  trig: 15,
-                                  exp: 30,
-                                  badge: "+12k$",
-                                },
-                                {
-                                  key: "4500",
-                                  label: "4.500 (Juara 1)",
-                                  sub: "Era 2026",
-                                  base: 4500,
-                                  lot: 0.05,
-                                  tp: 60,
-                                  slMin: 30,
-                                  slMax: 60,
-                                  trail: 60,
-                                  buf: 20,
-                                  trig: 20,
-                                  exp: 40,
-                                  badge: " +15.3k$",
-                                },
-                              ].map((preset) => {
-                                const isCurrent = strategyParams.base_reference_price === preset.base &&
-                                  strategyParams.initial_tp_dist === preset.tp &&
-                                  strategyParams.min_sl_dist === preset.slMin;
-                                return (
-                                  <button
-                                    key={preset.key}
-                                    type="button"
-                                    onClick={() => {
-                                      setBaseRefPriceInput(String(preset.base));
-                                      setLotSizeInput(String(preset.lot));
-                                      setInitialTpDistInput(String(preset.tp));
-                                      setSlSafetyBufferInput(String(preset.buf));
-                                      setMinSlDistInput(String(preset.slMin));
-                                      setMaxSlDistInput(String(preset.slMax));
-                                      setTrailingDistanceInput(String(preset.trail));
-                                      setTpTriggerInput(String(preset.trig));
-                                      setTpEkspansiInput(String(preset.exp));
-
-                                      setStrategyParams((prev) => ({
-                                        ...prev,
-                                        base_reference_price: preset.base,
-                                        lot_override: preset.lot,
-                                        initial_tp_dist: preset.tp,
-                                        sl_safety_buffer: preset.buf,
-                                        min_sl_dist: preset.slMin,
-                                        max_sl_dist: preset.slMax,
-                                        trailing_distance: preset.trail,
-                                        tp_trigger: preset.trig,
-                                        tp_ekspansi: preset.exp,
-                                      }));
-                                    }}
-                                    className={cn(
-                                      "group relative flex flex-col items-start rounded-lg border p-2 text-left transition-all cursor-pointer",
-                                      isCurrent
-                                        ? "border-cyan-400/80 bg-cyan-500/20 text-cyan-200 shadow-[0_0_12px_rgba(6,182,212,0.25)]"
-                                        : "border-blue-200 bg-white/85 text-slate-600 hover:border-blue-300 hover:bg-[#BFDBFE]/80"
-                                    )}
-                                  >
-                                    <div className="flex w-full items-center justify-between gap-1">
-                                      <span className="font-mono text-xs font-bold">{preset.label}</span>
-                                      {preset.badge && (
-                                        <span className={cn(
-                                          "rounded px-1 py-0.5 text-[9px] font-bold font-mono",
-                                          preset.key === "4500"
-                                            ? "bg-amber-500/20 text-amber-300 border border-amber-500/30"
-                                            : "bg-emerald-500/15 text-emerald-300"
-                                        )}>
-                                          {preset.badge}
-                                        </span>
-                                      )}
-                                    </div>
-                                    <span className="mt-0.5 text-[9px] text-slate-500">{preset.sub}</span>
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          </div>
-                        </>
-                      )}
-
-                      {/* 5. ATR Adaptive SL/TP (Alternatif) */}
-                      <div className="px-1 pt-4 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                        ATR Adaptive SL/TP (Alternatif)
-                      </div>
-                      <div className="flex items-center justify-between gap-4 px-1 py-3">
-                        <div className="min-w-0">
-                          <div className="flex items-center text-xs font-semibold text-slate-800">
-                            Gunakan ATR untuk SL/TP
-                            <StrategyTooltip
-                              fungsi="Jarak SL/TP dihitung dari ATR (Average True Range) sehingga menyesuaikan volatilitas pasar. Saat harga tinggi (mis. 5000), SL/TP otomatis lebih lebar; saat harga rendah (mis. 1000), SL/TP lebih ketat. Ini mencegah SL/TP terlalu sempit di harga tinggi."
-                              contoh="Entry $5000, ATR $40 â†’ SL = 40 Ã— 1.5 = $60 (600 pips), TP = 40 Ã— 2.0 = $80 (800 pips). Entry $1000, ATR $8 â†’ SL = 8 Ã— 1.5 = $12 (120 pips), TP = 8 Ã— 2.0 = $16 (160 pips)."
-                            />
-                          </div>
-                          <div className="mt-0.5 text-[10px] text-slate-500">
-                            Jarak SL/TP menyesuaikan volatilitas (ATR), proporsional di harga 1000 maupun 5000
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={strategyParams.use_atr_sltp}
-                          aria-label="Gunakan ATR untuk SL/TP"
-                          onClick={() => setStrategyParams((prev) => ({ ...prev, use_atr_sltp: !prev.use_atr_sltp }))}
-                          className={cn(
-                            "relative h-5 w-9 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70",
-                            strategyParams.use_atr_sltp ? "border-cyan-400/50 bg-cyan-500/25" : "border-blue-300 bg-white"
-                          )}
-                        >
-                          <span
-                            className={cn(
-                              "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                              strategyParams.use_atr_sltp ? "translate-x-4 bg-cyan-300" : "translate-x-0 bg-slate-500"
-                            )}
-                          />
-                        </button>
-                      </div>
-                      {strategyParams.use_atr_sltp && (
-                        <>
-                          <label className="flex items-center justify-between gap-4 px-1 py-3">
-                            <span>
-                              <span className="block text-xs font-semibold text-slate-800">ATR Period</span>
-                              <span className="mt-0.5 block text-[10px] text-slate-500">Jumlah candle untuk hitung ATR</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              pattern="[0-9]*"
-                              aria-label="ATR Period"
-                              value={atrPeriodInput}
-                              onChange={(event) => {
-                                const digits = event.target.value.replace(/\D/g, "");
-                                setAtrPeriodInput(digits);
-                                if (digits === "") return;
-                                const value = Math.max(2, Number(digits));
-                                setStrategyParams((prev) => ({ ...prev, atr_period: value }));
-                              }}
-                              onBlur={() => {
-                                const value = Math.max(2, Number(atrPeriodInput) || 14);
-                                setAtrPeriodInput(String(value));
-                                setStrategyParams((prev) => ({ ...prev, atr_period: value }));
-                              }}
-                              className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                          </label>
-                          <label className="flex items-center justify-between gap-4 px-1 py-3">
-                            <span>
-                              <span className="block text-xs font-semibold text-slate-800">SL Multiplier</span>
-                              <span className="mt-0.5 block text-[10px] text-slate-500">SL = ATR Ã— pengali (default 1.5)</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label="ATR SL Multiplier"
-                              value={atrSlMultInput}
-                              onChange={(event) => {
-                                const nextValue = event.target.value.replace(",", ".");
-                                if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                setAtrSlMultInput(nextValue);
-                                if (nextValue === "" || nextValue === ".") return;
-                                const value = Math.max(0.1, Number(nextValue));
-                                setStrategyParams((prev) => ({ ...prev, atr_sl_multiplier: value }));
-                              }}
-                              onBlur={() => {
-                                const value = Math.max(0.1, Number(atrSlMultInput) || 1.5);
-                                setAtrSlMultInput(String(value));
-                                setStrategyParams((prev) => ({ ...prev, atr_sl_multiplier: value }));
-                              }}
-                              className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                          </label>
-                          <label className="flex items-center justify-between gap-4 px-1 py-3">
-                            <span>
-                              <span className="block text-xs font-semibold text-slate-800">TP Multiplier</span>
-                              <span className="mt-0.5 block text-[10px] text-slate-500">TP = ATR Ã— pengali (default 2.0)</span>
-                            </span>
-                            <input
-                              type="text"
-                              inputMode="decimal"
-                              aria-label="ATR TP Multiplier"
-                              value={atrTpMultInput}
-                              onChange={(event) => {
-                                const nextValue = event.target.value.replace(",", ".");
-                                if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                setAtrTpMultInput(nextValue);
-                                if (nextValue === "" || nextValue === ".") return;
-                                const value = Math.max(0.1, Number(nextValue));
-                                setStrategyParams((prev) => ({ ...prev, atr_tp_multiplier: value }));
-                              }}
-                              onBlur={() => {
-                                const value = Math.max(0.1, Number(atrTpMultInput) || 2.0);
-                                setAtrTpMultInput(String(value));
-                                setStrategyParams((prev) => ({ ...prev, atr_tp_multiplier: value }));
-                              }}
-                              className="h-8 w-20 appearance-none rounded-md border border-blue-300 bg-white/80 px-2 text-center font-mono text-xs text-cyan-300 outline-none focus:border-cyan-500/60 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                            />
-                          </label>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4" role="tabpanel" aria-label="Three-Brain strategy parameters">
-                    <div className="flex flex-col gap-4 rounded-lg border border-blue-200 bg-white/80 p-4 lg:flex-row lg:items-center lg:justify-between">
-                      <div>
-                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                          <Brain className="h-4 w-4 text-cyan-600" aria-hidden="true" />
-                          Three-Brain Settings &amp; Parameters
-                        </div>
-                        <p className="mt-1 max-w-3xl text-[11px] leading-relaxed text-slate-500">
-                          Otak 1 mencari entry. Otak 2 mengamati continuation strength. Otak 3 mengelola hold, proteksi, target, dan exit.
-                        </p>
-                      </div>
-                      <div className="flex rounded-md border border-blue-200 bg-[#F0F6FF] p-1" role="tablist" aria-label="Parameter berdasarkan otak strategi">
-                        {([1, 2, 3] as const).map((brain) => (
-                          <button
-                            key={brain}
-                            type="button"
-                            role="tab"
-                            aria-selected={activeStrategyBrain === brain}
-                            onClick={() => setActiveStrategyBrain(brain)}
-                            className={cn(
-                              "cursor-pointer rounded px-3 py-1.5 text-[10px] font-bold transition",
-                              activeStrategyBrain === brain
-                                ? "bg-white text-blue-700 shadow-sm"
-                                : "text-slate-500 hover:text-blue-700"
-                            )}
-                          >
-                            Otak {brain}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    {activeStrategyBrain === 1 ? (
-                      <div className="space-y-4">
-                        <div className="rounded-lg border border-emerald-200 bg-emerald-50/70 p-4">
-                          <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="text-sm font-bold text-emerald-900">Otak 1 - Entry &amp; Structure Engine</div>
-                            <span className="rounded border border-emerald-300 bg-white px-2 py-1 text-[9px] font-bold uppercase text-emerald-700">Existing</span>
-                          </div>
-                          <p className="mt-1 text-[11px] text-emerald-800/80">Toggle di bawah memakai state yang sama dengan slide Parameter Asli.</p>
-                        </div>
-                        <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                          <article className="rounded-lg border border-blue-200 bg-white p-4 shadow-sm">
-                            <h3 className="text-xs font-bold text-slate-900">Structure Entry</h3>
-                            <EntryToggle label="CHoCH Entries" checked={entryFilterParams.entry_choch} onChange={() => setEntryFilterParams((prev) => ({ ...prev, entry_choch: !prev.entry_choch }))} disabled={isAutoDecisionActive} disabledReason={isAutoDecisionActive ? "Nonaktif - LLM auto-thinking aktif" : undefined} />
-                            <EntryToggle label="BOS Cycle 1" checked={entryFilterParams.entry_bos} onChange={() => setEntryFilterParams((prev) => ({ ...prev, entry_bos: !prev.entry_bos }))} disabled={isAutoDecisionActive} disabledReason={isAutoDecisionActive ? "Nonaktif - LLM auto-thinking aktif" : undefined} />
-                            <EntryToggle label="BOS Cycle 2+" checked={entryFilterParams.entry_bos_cycle_2_plus} onChange={() => setEntryFilterParams((prev) => ({ ...prev, entry_bos_cycle_2_plus: !prev.entry_bos_cycle_2_plus }))} disabled={isAutoDecisionActive} disabledReason={isAutoDecisionActive ? "Nonaktif - LLM auto-thinking aktif" : undefined} />
-                          </article>
-
-                          <article className="rounded-lg border border-blue-200 bg-white p-4 shadow-sm">
-                            <h3 className="text-xs font-bold text-slate-900">Trend Context</h3>
-                            <EntryToggle label="H1 EMA200" checked={entryFilterParams.h1_ema200_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, h1_ema200_filter: !prev.h1_ema200_filter }))} />
-                            <EntryToggle label="H4 EMA" checked={entryFilterParams.h4_ema_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, h4_ema_filter: !prev.h4_ema_filter }))} />
-                            <EntryToggle label="EMA Slope" checked={entryFilterParams.ema_slope_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, ema_slope_filter: !prev.ema_slope_filter }))} />
-                          </article>
-
-                          <article className="rounded-lg border border-blue-200 bg-white p-4 shadow-sm">
-                            <h3 className="text-xs font-bold text-slate-900">Entry Quality</h3>
-                            <EntryToggle label="Body Ratio" checked={entryFilterParams.body_ratio_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, body_ratio_filter: !prev.body_ratio_filter }))} />
-                            <EntryToggle label="Session Filter" checked={entryFilterParams.session_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, session_filter: !prev.session_filter }))} />
-                            <EntryToggle label="EMA Stretch" checked={entryFilterParams.ema_stretch_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, ema_stretch_filter: !prev.ema_stretch_filter }))} />
-                            <EntryToggle label="BOS Cycle Stage" checked={entryFilterParams.bos_cycle_filter} onChange={() => setEntryFilterParams((prev) => ({ ...prev, bos_cycle_filter: !prev.bos_cycle_filter }))} />
-                          </article>
-
-                          <article className="rounded-lg border border-blue-200 bg-white p-4 shadow-sm">
-                            <h3 className="text-xs font-bold text-slate-900">Decision Engine</h3>
-                            <EntryToggle label="SmartRule Engine" checked={decisionEngine === "rule"} onChange={() => setDecisionEngine((prev) => prev === "rule" ? "off" : "rule")} />
-                            <EntryToggle label="LLM 7-Step" checked={decisionEngine === "llm"} onChange={() => setDecisionEngine((prev) => prev === "llm" ? "off" : "llm")} />
-                            <EntryToggle label="LLM SL/TP/Lot" checked={useLLMSetup} onChange={() => setUseLLMSetup((prev) => { const next = !prev; setAutoDecisionEnabled(next); return next; })} />
-                          </article>
-
-                          <article className="rounded-lg border border-blue-200 bg-white p-4 shadow-sm">
-                            <h3 className="text-xs font-bold text-slate-900">Structure Visuals</h3>
-                            <EntryToggle label="Supply & Demand" checked={strategyParams.show_supply_demand} onChange={() => setStrategyParams((prev) => { const next = !prev.show_supply_demand; supplyDemandPrimitiveRef.current?.setVisible(next); return { ...prev, show_supply_demand: next }; })} />
-                            <EntryToggle label="Equal High / Low" checked={strategyParams.show_liquidity_pools} onChange={() => setStrategyParams((prev) => { const next = !prev.show_liquidity_pools; liquidityPoolsPrimitiveRef.current?.setVisible(next); return { ...prev, show_liquidity_pools: next }; })} />
-                            <EntryToggle label="Clear Swing BSL/SSL" checked={strategyParams.show_clear_swings} onChange={() => setStrategyParams((prev) => { const next = !prev.show_clear_swings; clearSwingPrimitiveRef.current?.setVisible(next); return { ...prev, show_clear_swings: next }; })} />
-                            <EntryToggle label="Fair Value Gap" checked={strategyParams.show_fvg} onChange={() => setStrategyParams((prev) => { const next = !prev.show_fvg; fvgPrimitiveRef.current?.setVisible(next); return { ...prev, show_fvg: next }; })} />
-                            <EntryToggle label="Probability Target Radar" checked={strategyParams.show_probability_radar} onChange={() => setStrategyParams((prev) => ({ ...prev, show_probability_radar: !prev.show_probability_radar }))} />
-                            <EntryToggle label="MA 20" checked={isMa20Visible} onChange={() => setIsMa20Visible((visible) => !visible)} />
-                            <EntryToggle label="MA 50" checked={isMa50Visible} onChange={() => setIsMa50Visible((visible) => !visible)} />
-                          </article>
-
-                          <article className="rounded-lg border border-blue-200 bg-white p-4 shadow-sm">
-                            <h3 className="text-xs font-bold text-slate-900">Entry Setup Boundary</h3>
-                            <p className="mt-2 text-[10px] leading-relaxed text-slate-500">Initial Balance, Lot Size, dan jarak SL/TP awal tetap diedit pada Parameter Asli.</p>
-                            <EntryToggle label="ATR Adaptive SL/TP" checked={strategyParams.use_atr_sltp} onChange={() => setStrategyParams((prev) => ({ ...prev, use_atr_sltp: !prev.use_atr_sltp }))} />
-                          </article>
-
-                          <article className="rounded-lg border border-cyan-200 bg-cyan-50/40 p-4 shadow-sm md:col-span-2 xl:col-span-3">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div>
-                                <h3 className="text-xs font-bold text-slate-900">Protect &amp; Trailing SL</h3>
-                                <p className="mt-1 text-[10px] text-slate-500">Otak 3 memicu PROTECT, lalu Otak 1 menggerakkan SL memakai parameter trailing yang sama dengan Parameter Asli.</p>
-                              </div>
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={strategyParams.enable_breakeven}
-                                aria-label="Aktifkan Trailing setelah Protect pada Otak 1"
-                                onClick={() => setStrategyParams((prev) => ({ ...prev, enable_breakeven: !prev.enable_breakeven }))}
-                                className={cn(
-                                  "relative h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-500/70",
-                                  strategyParams.enable_breakeven ? "border-cyan-500 bg-cyan-500/30" : "border-slate-300 bg-slate-100"
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                                    strategyParams.enable_breakeven ? "translate-x-4 bg-cyan-600" : "translate-x-0 bg-slate-500"
-                                  )}
-                                />
-                              </button>
-                            </div>
-
-                            <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                              <label className="block">
-                                <span className="block text-[10px] font-bold text-slate-700">Trailing Distance ($)</span>
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  aria-label="Trailing Distance Otak 1"
-                                  value={trailingDistanceInput}
-                                  onChange={(event) => {
-                                    const nextValue = event.target.value.replace(",", ".");
-                                    if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                    setTrailingDistanceInput(nextValue);
-                                    if (nextValue === "" || nextValue === ".") return;
-                                    setStrategyParams((prev) => ({ ...prev, trailing_distance: Math.max(1, Number(nextValue)) }));
-                                  }}
-                                  onBlur={() => {
-                                    const value = Math.max(1, Number(trailingDistanceInput) || 30);
-                                    setTrailingDistanceInput(String(value));
-                                    setStrategyParams((prev) => ({ ...prev, trailing_distance: value }));
-                                  }}
-                                  className="mt-1 h-9 w-full rounded-md border border-cyan-200 bg-white px-3 text-center font-mono text-xs font-bold text-cyan-700 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
-                                />
-                              </label>
-                              <label className="block">
-                                <span className="block text-[10px] font-bold text-slate-700">BE Trigger ($)</span>
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  aria-label="BE Trigger Otak 1"
-                                  value={beTriggerInput}
-                                  onChange={(event) => {
-                                    const nextValue = event.target.value.replace(",", ".");
-                                    if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                    setBeTriggerInput(nextValue);
-                                    if (nextValue === "" || nextValue === ".") return;
-                                    setStrategyParams((prev) => ({ ...prev, breakeven_trigger: Math.max(1, Number(nextValue)) }));
-                                  }}
-                                  onBlur={() => {
-                                    const value = Math.max(1, Number(beTriggerInput) || 15);
-                                    setBeTriggerInput(String(value));
-                                    setStrategyParams((prev) => ({ ...prev, breakeven_trigger: value }));
-                                  }}
-                                  className="mt-1 h-9 w-full rounded-md border border-cyan-200 bg-white px-3 text-center font-mono text-xs font-bold text-cyan-700 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
-                                />
-                              </label>
-                              <label className="block">
-                                <span className="block text-[10px] font-bold text-slate-700">BE Buffer ($)</span>
-                                <input
-                                  type="text"
-                                  inputMode="decimal"
-                                  aria-label="BE Buffer Otak 1"
-                                  value={beBufferInput}
-                                  onChange={(event) => {
-                                    const nextValue = event.target.value.replace(",", ".");
-                                    if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                    setBeBufferInput(nextValue);
-                                    if (nextValue === "" || nextValue === ".") return;
-                                    setStrategyParams((prev) => ({ ...prev, breakeven_buffer: Math.max(0, Number(nextValue)) }));
-                                  }}
-                                  onBlur={() => {
-                                    const value = Math.max(0, Number(beBufferInput) || 1);
-                                    setBeBufferInput(String(value));
-                                    setStrategyParams((prev) => ({ ...prev, breakeven_buffer: value }));
-                                  }}
-                                  className="mt-1 h-9 w-full rounded-md border border-cyan-200 bg-white px-3 text-center font-mono text-xs font-bold text-cyan-700 outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-500/20"
-                                />
-                              </label>
-                            </div>
-                          </article>
-
-                          <article className="rounded-lg border border-emerald-200 bg-emerald-50/40 p-4 shadow-sm md:col-span-2 xl:col-span-3">
-                            <div className="flex flex-wrap items-start justify-between gap-3">
-                              <div>
-                                <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                                  <Scale className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
-                                  Price-Ratio Dynamic Scaling
-                                </h3>
-                                <p className="mt-1 text-[10px] text-slate-500">Skalakan SL, TP, trailing, buffer, dan lot terhadap harga referensi XAUUSD.</p>
-                              </div>
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={strategyParams.use_price_ratio_scaling}
-                                aria-label="Gunakan Price-Ratio Dynamic Scaling pada Otak 1"
-                                onClick={() => setStrategyParams((prev) => ({ ...prev, use_price_ratio_scaling: !prev.use_price_ratio_scaling }))}
-                                className={cn(
-                                  "relative h-5 w-9 shrink-0 cursor-pointer rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70",
-                                  strategyParams.use_price_ratio_scaling ? "border-emerald-500 bg-emerald-500/30" : "border-slate-300 bg-slate-100"
-                                )}
-                              >
-                                <span
-                                  className={cn(
-                                    "absolute left-0.5 top-0.5 h-3.5 w-3.5 rounded-full transition-transform",
-                                    strategyParams.use_price_ratio_scaling ? "translate-x-4 bg-emerald-600" : "translate-x-0 bg-slate-500"
-                                  )}
-                                />
-                              </button>
-                            </div>
-
-                            {strategyParams.use_price_ratio_scaling && (
-                              <div className="mt-4 grid gap-3 lg:grid-cols-[180px_1fr]">
-                                <label className="block">
-                                  <span className="block text-[10px] font-bold text-slate-700">Base Reference Price</span>
-                                  <input
-                                    type="text"
-                                    inputMode="decimal"
-                                    aria-label="Base Reference Price Otak 1"
-                                    value={baseRefPriceInput}
-                                    onChange={(event) => {
-                                      const nextValue = event.target.value.replace(",", ".");
-                                      if (!/^\d*(\.\d{0,2})?$/.test(nextValue)) return;
-                                      setBaseRefPriceInput(nextValue);
-                                      if (nextValue === "" || nextValue === ".") return;
-                                      setStrategyParams((prev) => ({ ...prev, base_reference_price: Math.max(100, Number(nextValue)) }));
-                                    }}
-                                    onBlur={() => {
-                                      const value = Math.max(100, Number(baseRefPriceInput) || 2000);
-                                      setBaseRefPriceInput(String(value));
-                                      setStrategyParams((prev) => ({ ...prev, base_reference_price: value }));
-                                    }}
-                                    className="mt-1 h-9 w-full rounded-md border border-emerald-200 bg-white px-3 text-center font-mono text-xs font-bold text-emerald-700 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                                  />
-                                  <span className="mt-1 block text-[9px] text-slate-500">Default dan rekomendasi universal: 2000 USD</span>
-                                </label>
-
-                                <div>
-                                  <div className="mb-1.5 flex items-center gap-1 text-[10px] font-bold text-slate-700">
-                                    <Zap className="h-3 w-3 text-amber-500" aria-hidden="true" />
-                                    Quick Presets
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                                    {[
-                                      { key: "1650", label: "1650", sub: "Era 2020-21", base: 1650, lot: 0.05, tp: 25, slMin: 12, slMax: 25, trail: 25, buf: 8, trig: 8, exp: 15 },
-                                      { key: "2000", label: "2000", sub: "Standard", base: 2000, lot: 0.05, tp: 40, slMin: 15, slMax: 30, trail: 30, buf: 10, trig: 10, exp: 20 },
-                                      { key: "3500", label: "3500", sub: "Era 2024-25", base: 3500, lot: 0.05, tp: 45, slMin: 22, slMax: 45, trail: 45, buf: 15, trig: 15, exp: 30 },
-                                      { key: "4500", label: "4500", sub: "Era 2026", base: 4500, lot: 0.05, tp: 60, slMin: 30, slMax: 60, trail: 60, buf: 20, trig: 20, exp: 40 },
-                                    ].map((preset) => {
-                                      const isCurrent = strategyParams.base_reference_price === preset.base
-                                        && strategyParams.initial_tp_dist === preset.tp
-                                        && strategyParams.min_sl_dist === preset.slMin;
-                                      return (
-                                        <button
-                                          key={preset.key}
-                                          type="button"
-                                          aria-pressed={isCurrent}
-                                          onClick={() => {
-                                            setBaseRefPriceInput(String(preset.base));
-                                            setLotSizeInput(String(preset.lot));
-                                            setInitialTpDistInput(String(preset.tp));
-                                            setSlSafetyBufferInput(String(preset.buf));
-                                            setMinSlDistInput(String(preset.slMin));
-                                            setMaxSlDistInput(String(preset.slMax));
-                                            setTrailingDistanceInput(String(preset.trail));
-                                            setTpTriggerInput(String(preset.trig));
-                                            setTpEkspansiInput(String(preset.exp));
-                                            setStrategyParams((prev) => ({
-                                              ...prev,
-                                              base_reference_price: preset.base,
-                                              lot_override: preset.lot,
-                                              initial_tp_dist: preset.tp,
-                                              sl_safety_buffer: preset.buf,
-                                              min_sl_dist: preset.slMin,
-                                              max_sl_dist: preset.slMax,
-                                              trailing_distance: preset.trail,
-                                              tp_trigger: preset.trig,
-                                              tp_ekspansi: preset.exp,
-                                            }));
-                                          }}
-                                          className={cn(
-                                            "min-h-12 cursor-pointer rounded-md border px-2 py-1.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/70",
-                                            isCurrent
-                                              ? "border-emerald-500 bg-emerald-100 text-emerald-800"
-                                              : "border-blue-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50"
-                                          )}
-                                        >
-                                          <span className="block font-mono text-[11px] font-bold">{preset.label}</span>
-                                          <span className="block text-[9px] text-slate-500">{preset.sub}</span>
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                </div>
-                              </div>
-                            )}
-                          </article>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2 rounded-lg border border-blue-200 bg-[#F0F6FF]/70 p-3 text-[10px] font-bold text-slate-600">
-                          <span>Decision Flow:</span>
-                          {['Structure', 'Filter', 'Decision', 'Entry'].map((step, index) => (
-                            <span key={step} className="flex items-center gap-2">
-                              {index > 0 && <ArrowRight className="h-3 w-3 text-blue-400" aria-hidden="true" />}
-                              <span className="rounded border border-blue-200 bg-white px-2 py-1 text-blue-700">{step}</span>
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    ) : activeStrategyBrain === 2 ? (
-                      <div className="space-y-4 rounded-lg border border-amber-200 bg-amber-50/70 p-4">
-                        <div className="rounded-md border border-amber-200 bg-white px-3">
-                          <EntryToggle
-                            label="Continuation Strength Observer"
-                            description="Aktifkan pembacaan continuation strength sebagai input eksekusi Three-Brain. OFF mengembalikan pengelolaan posisi ke Parameter Asli."
-                            checked={continuationObserverEnabled}
-                            onChange={() => setContinuationObserverEnabled((enabled) => !enabled)}
-                          />
-                        </div>
-
-                        {continuationStrength ? (
-                          <>
-                            <div className="grid gap-3 sm:grid-cols-[160px_1fr]">
-                              <div className="flex min-h-32 flex-col items-center justify-center rounded-md border border-amber-200 bg-white p-4 text-center">
-                                <div className="text-[10px] font-bold uppercase text-slate-500">Strength Score</div>
-                                <div className="mt-1 text-4xl font-black text-amber-700">{continuationStrength.score}</div>
-                                <span className={cn(
-                                  "mt-2 rounded border px-2 py-1 text-[9px] font-bold",
-                                  continuationStrength.status === "STRONG"
-                                    ? "border-emerald-300 bg-emerald-50 text-emerald-700"
-                                    : continuationStrength.status === "NEUTRAL"
-                                      ? "border-amber-300 bg-amber-50 text-amber-700"
-                                      : "border-rose-300 bg-rose-50 text-rose-700"
-                                )}>
-                                  {continuationStrength.status}
-                                </span>
-                                {continuationTrend && (
-                                  <div className="mt-3 border-t border-amber-100 pt-2">
-                                    <div className="text-[9px] font-bold text-slate-500">
-                                      {continuationTrend.scores.join(" / ")}
-                                    </div>
-                                    <div className={cn(
-                                      "mt-1 text-[9px] font-black",
-                                      continuationTrend.status === "IMPROVING"
-                                        ? "text-emerald-600"
-                                        : continuationTrend.status === "DECLINING" || continuationTrend.status === "RAPID_DECLINE"
-                                          ? "text-rose-600"
-                                          : "text-slate-500"
-                                    )}>
-                                      {continuationTrend.status.replaceAll("_", " ")}
-                                      {continuationTrend.change !== 0 ? ` (${continuationTrend.change > 0 ? "+" : ""}${continuationTrend.change})` : ""}
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                {continuationStrength.components.map((component) => (
-                                  <div key={component.key} className="rounded-md border border-amber-200 bg-white p-3">
-                                    <div className="flex items-center justify-between gap-2 text-[10px] font-bold text-slate-800">
-                                      <span>{component.label}</span>
-                                      <span className={component.passed ? "text-emerald-600" : "text-slate-400"}>
-                                        {component.score}/{component.maximum}
-                                      </span>
-                                    </div>
-                                    <p className="mt-1 text-[9px] leading-relaxed text-slate-500">{component.reason}</p>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                            <p className="text-[9px] font-medium text-amber-800/80">
-                              Otak 2 menjadi input Otak 3 saat kedua toggle aktif.
-                            </p>
-                          </>
-                        ) : (
-                          <div className="rounded-md border border-dashed border-amber-300 bg-white/70 p-6 text-center">
-                            <div className="text-sm font-bold text-amber-900">Otak 2 - Continuation Strength Observer</div>
-                            <p className="mx-auto mt-2 max-w-2xl text-[11px] leading-relaxed text-amber-800/80">
-                              {continuationObserverEnabled
-                                ? "Menunggu posisi aktif dan candle replay untuk menghitung Strength 0-100."
-                                : "Observer dinonaktifkan. Aktifkan toggle untuk mulai membaca posisi aktif."}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="space-y-4 rounded-lg border border-violet-200 bg-violet-50/70 p-4">
-                        <div className="rounded-md border border-violet-200 bg-white px-3">
-                          <EntryToggle
-                            label="Exit & Target Observer"
-                            description="Aktifkan eksekusi hold, proteksi, ekstensi target, dan exit Three-Brain. OFF mengembalikan pengelolaan posisi ke Parameter Asli."
-                            checked={exitTargetObserverEnabled}
-                            onChange={() => setExitTargetObserverEnabled((enabled) => !enabled)}
-                          />
-                        </div>
-
-                        {exitTargetObserver && observerPosition && continuationStrength ? (
-                          <>
-                            <div className="grid gap-3 sm:grid-cols-[210px_1fr]">
-                              <div className={cn(
-                                "flex min-h-36 flex-col justify-center rounded-md border bg-white p-4",
-                                exitTargetObserver.tone === "critical"
-                                  ? "border-rose-300"
-                                  : exitTargetObserver.tone === "warning"
-                                    ? "border-amber-300"
-                                    : exitTargetObserver.tone === "positive"
-                                      ? "border-emerald-300"
-                                      : "border-violet-200"
-                              )}>
-                                <div className="text-[10px] font-bold uppercase text-slate-500">Live Recommendation</div>
-                                <div className="mt-2 text-xl font-black text-violet-900">{exitTargetObserver.status}</div>
-                                <div className="mt-1 text-[11px] font-bold text-slate-700">{exitTargetObserver.title}</div>
-                                <p className="mt-2 text-[9px] leading-relaxed text-slate-500">{exitTargetObserver.reason}</p>
-                              </div>
-                              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                                {[
-                                  ["Otak 2", `${continuationStrength.status} (${continuationStrength.score})`],
-                                  ["Floating Net Profit", `${Number(observerPosition.pnl ?? 0) >= 0 ? "+" : ""}${Number(observerPosition.pnl ?? 0).toFixed(2)} USD`],
-                                  ["Structure", observerStructureAligned ? "Aligned" : "Adverse"],
-                                  ["Breakeven", observerPosition.is_be_active ? "Active" : "Inactive"],
-                                  ["Target Expansion", `${Number(observerPosition.expansion_count ?? 0)}${observerPosition.is_tp_maxed ? " / Max" : ""}`],
-                                  ["Hold Duration", `${Math.floor(Math.max(0, currentCandle!.time - getTimestampSeconds(observerPosition.entry_time)) / 3600)}h`],
-                                ].map(([label, value]) => (
-                                  <div key={label} className="rounded-md border border-violet-200 bg-white p-3">
-                                    <div className="text-[9px] font-bold uppercase text-slate-500">{label}</div>
-                                    <div className="mt-1 text-[11px] font-bold text-violet-900">{value}</div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                            <p className="text-[9px] font-medium text-violet-800/80">
-                              Eksekusi aktif hanya saat Otak 2 dan Otak 3 sama-sama ON.
-                            </p>
-                          </>
-                        ) : (
-                          <div className="rounded-md border border-dashed border-violet-300 bg-white/70 p-6 text-center">
-                            <div className="text-sm font-bold text-violet-900">Otak 3 - Exit &amp; Target Observer</div>
-                            <p className="mx-auto mt-2 max-w-2xl text-[11px] leading-relaxed text-violet-800/80">
-                              {!exitTargetObserverEnabled
-                                ? "Observer dinonaktifkan. Aktifkan toggle untuk membaca posisi aktif."
-                                : !continuationObserverEnabled
-                                  ? "Aktifkan Otak 2 karena Otak 3 memakai continuation score sebagai input."
-                                  : "Menunggu posisi aktif dan candle replay untuk memberi rekomendasi."}
-                            </p>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        )}
-
-        {/* â”€â”€ Monthly Summary Section (100% Identical to trades.tsx) â”€â”€ */}
-        <div className="glass-card mt-2 flex-shrink-0">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-            <h2 className="text-xl font-semibold inline-flex items-center gap-2"><ClipboardList size={18} aria-hidden="true" /> Monthly Performance Summary</h2>
-
-            {/* Filter Controls */}
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Year Select Dropdown */}
-              <div className="relative">
-                <div className="flex items-center gap-2">
-                  <span className="text-xs text-slate-500 font-medium">Tahun:</span>
-                  <button
-                    onClick={() => setIsYearDropdownOpen((prev) => !prev)}
-                    className="flex items-center justify-between gap-2 bg-sky-50 hover:bg-sky-100 border border-sky-300/80 text-sky-950 rounded-lg px-3 py-1.5 text-xs font-bold focus:outline-none transition-all cursor-pointer shadow-sm min-w-[75px]"
-                  >
-                    <span>{monthlySummaryYearFilter}</span>
-                    <ChevronDown size={13} className={`text-sky-600 transition-transform duration-200 ${isYearDropdownOpen ? "rotate-180" : ""}`} />
-                  </button>
-                </div>
-
-                {isYearDropdownOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setIsYearDropdownOpen(false)}
-                    />
-                    <div className="absolute right-0 mt-1.5 w-24 bg-white/95 border border-sky-200 rounded-lg shadow-xl backdrop-blur-xl z-50 overflow-hidden py-1">
-                      {availableYears.map((year) => (
-                        <button
-                          key={year}
-                          onClick={() => {
-                            setMonthlySummaryYearFilter(year);
-                            setIsYearDropdownOpen(false);
-                          }}
-                          className={`w-full text-left px-3 py-2 text-xs transition-colors hover:bg-sky-50 hover:text-sky-900 font-semibold cursor-pointer ${
-                            monthlySummaryYearFilter === year ? "text-sky-700 bg-sky-100/80" : "text-slate-700"
-                          }`}
-                        >
-                          {year}
-                        </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Performance Status Tabs */}
-              <div className="flex bg-sky-100/40 p-1 rounded-lg border border-sky-200/80 backdrop-blur-md shadow-sm gap-1">
-                {(["all", "profit", "loss"] as const).map((perfFilter) => (
-                  <button
-                    key={perfFilter}
-                    onClick={() => setMonthlySummaryPerformanceFilter(perfFilter)}
-                    className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${
-                      monthlySummaryPerformanceFilter === perfFilter
-                        ? "bg-sky-600 text-white shadow-sm"
-                        : "text-slate-600 hover:text-slate-900 hover:bg-white/80"
-                    }`}
-                  >
-                    {perfFilter === "all" ? "Semua" : perfFilter === "profit" ? "Profit Only" : "Loss Only"}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="overflow-hidden">
-            <table className="w-full border-collapse text-sm">
-              <thead className="bg-white/60 border-b border-blue-200/70">
-                <tr>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Month</th>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Trades</th>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Win Rate</th>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Profit</th>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Loss</th>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Net P&L</th>
-                  <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Return %</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(() => {
-                  const filteredMonthlyPNL = monthlyPNL.filter((month) => {
-                    if (monthlySummaryYearFilter !== "all" && String(month.year) !== monthlySummaryYearFilter) {
-                      return false;
-                    }
-                    const netProfit = month.net_profit ?? 0;
-                    if (monthlySummaryPerformanceFilter === "profit" && netProfit <= 0) {
-                      return false;
-                    }
-                    if (monthlySummaryPerformanceFilter === "loss" && netProfit >= 0) {
-                      return false;
-                    }
-                    return true;
-                  });
-
-                  if (filteredMonthlyPNL.length === 0) {
-                    return (
-                      <tr>
-                        <td colSpan={7} className="px-4 py-12 text-center text-slate-500 italic">
-                          Tidak ada ringkasan bulanan yang cocok dengan kriteria filter.
-                        </td>
-                      </tr>
-                    );
-                  }
-
-                  return filteredMonthlyPNL.map((month, idx) => (
-                    <tr
-                      key={idx}
-                      onClick={() => handleMonthRowClick(month.year, month.month_num, month.month_label || `${month.month} ${month.year}`)}
-                      className="border-b border-[rgba(100,116,139,0.1)] hover:bg-cyan-500/10 cursor-pointer transition-colors"
-                      title="Klik untuk melihat detail transaksi"
-                    >
-                      <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-800">
-                        {month.month_label || `${month.month ?? "N/A"}-${month.year ?? ""}`}
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap font-mono">{month.executed_trades ?? month.trades ?? 0}</td>
-                      <td className={`px-4 py-3.5 whitespace-nowrap font-semibold ${
-                        (month.win_rate ?? 0) > 50
-                          ? "text-emerald-600"
-                          : (month.win_rate ?? 0) === 50
-                          ? "text-slate-700"
-                          : "text-rose-600"
-                      }`}>
-                        {(month.win_rate ?? 0).toFixed(1)}%
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap font-mono font-semibold text-emerald-600">{(month.profit ?? 0).toFixed(2)}</td>
-                      <td className="px-4 py-3.5 whitespace-nowrap font-mono font-semibold text-rose-600">{(month.loss ?? 0).toFixed(2)}</td>
-                      <td className={`px-4 py-3.5 whitespace-nowrap font-mono font-semibold ${(month.net_profit ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                        {(month.net_profit ?? 0) >= 0 ? "+" : ""}{(month.net_profit ?? 0).toFixed(2)}
-                      </td>
-                      <td className={`px-4 py-3.5 whitespace-nowrap font-mono font-semibold ${((month.net_profit ?? 0) / 1000 * 100) >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                        {((month.net_profit ?? 0) / 1000 * 100).toFixed(2)}%
-                      </td>
-                    </tr>
-                  ));
-                })()}
-              </tbody>
-              {/* ── TOTAL ROW ── */}
-              {(() => {
-                const filtered = monthlyPNL.filter((month) => {
-                  if (monthlySummaryYearFilter !== "all" && String(month.year) !== monthlySummaryYearFilter) return false;
-                  const net = month.net_profit ?? 0;
-                  if (monthlySummaryPerformanceFilter === "profit" && net <= 0) return false;
-                  if (monthlySummaryPerformanceFilter === "loss" && net >= 0) return false;
-                  return true;
-                });
-                if (filtered.length === 0) return null;
-                const totalTrades = filtered.reduce((s, m) => s + (m.executed_trades ?? m.trades ?? 0), 0);
-                const totalProfit = filtered.reduce((s, m) => s + (m.profit ?? 0), 0);
-                const totalLoss   = filtered.reduce((s, m) => s + (m.loss ?? 0), 0);
-                const totalNet    = filtered.reduce((s, m) => s + (m.net_profit ?? 0), 0);
-                const totalWins   = filtered.reduce((s, m) => s + Math.round(((m.win_rate ?? 0) / 100) * (m.executed_trades ?? m.trades ?? 0)), 0);
-                const avgWinRate  = totalTrades > 0 ? (totalWins / totalTrades) * 100 : 0;
-                const initialBal  = strategyParams.initial_balance ?? 1000;
-                const totalReturn = (totalNet / initialBal) * 100;
-                return (
-                  <tfoot className="border-t-2 border-sky-300 bg-sky-50/60">
-                    <tr>
-                      <td className="px-4 py-3.5 text-xs font-bold text-sky-900 uppercase tracking-wider whitespace-nowrap">
-                        Total ({filtered.length} bulan)
-                      </td>
-                      <td className="px-4 py-3.5 font-mono font-bold text-slate-800 whitespace-nowrap">{totalTrades}</td>
-                      <td className={`px-4 py-3.5 font-mono font-bold whitespace-nowrap ${avgWinRate > 50 ? "text-emerald-600" : avgWinRate === 50 ? "text-slate-700" : "text-rose-600"}`}>
-                        {avgWinRate.toFixed(1)}%
-                      </td>
-                      <td className="px-4 py-3.5 font-mono font-bold text-emerald-600 whitespace-nowrap">
-                        +{totalProfit.toFixed(2)}
-                      </td>
-                      <td className="px-4 py-3.5 font-mono font-bold text-rose-600 whitespace-nowrap">
-                        {totalLoss.toFixed(2)}
-                      </td>
-                      <td className={`px-4 py-3.5 font-mono font-bold whitespace-nowrap ${totalNet >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                        {totalNet >= 0 ? "+" : ""}{totalNet.toFixed(2)}
-                      </td>
-                      <td className={`px-4 py-3.5 font-mono font-bold whitespace-nowrap ${totalReturn >= 0 ? "text-green-400" : "text-red-400"}`}>
-                        {totalReturn >= 0 ? "+" : ""}{totalReturn.toFixed(2)}%
-                      </td>
-                    </tr>
-                  </tfoot>
-                );
-              })()}
-            </table>
-          </div>
-        </div>
+        <LlmAndActivePanel
+          replayData={replayData}
+          isPositionsPanelOpen={isPositionsPanelOpen}
+          setIsPositionsPanelOpen={setIsPositionsPanelOpen}
+          activePositions={activePositions}
+          useLLMSetup={useLLMSetup}
+          decisionEngine={decisionEngine}
+          llmLoading={llmLoading}
+          decisionLoading={decisionLoading}
+          llmRecommendation={llmRecommendation}
+          cancelLLMSetup={cancelLLMSetup}
+          requestDecisionSetup={requestDecisionSetup}
+          requestLLMSetup={requestLLMSetup}
+          rejectLLMSetup={rejectLLMSetup}
+          executeLLMSetup={executeLLMSetup}
+          positionManagementMode={positionManagementMode}
+          handleLiquidityManualClose={handleLiquidityManualClose}
+          strategyParams={strategyParams}
+        />
+
+        <StrategySettingsPanel
+          replayData={replayData}
+          isStrategyPanelOpen={isStrategyPanelOpen}
+          setIsStrategyPanelOpen={setIsStrategyPanelOpen}
+          positionManagementMode={positionManagementMode}
+          setPositionManagementMode={setPositionManagementMode}
+          positionManagementComparison={positionManagementComparison}
+          liquidityTargetToggles={liquidityTargetToggles}
+          setLiquidityTargetToggles={setLiquidityTargetToggles}
+          strategyParameterSlide={strategyParameterSlide}
+          setStrategyParameterSlide={setStrategyParameterSlide}
+          activeStrategyBrain={activeStrategyBrain}
+          setActiveStrategyBrain={setActiveStrategyBrain}
+          decisionEngine={decisionEngine}
+          setDecisionEngine={setDecisionEngine}
+          useLLMSetup={useLLMSetup}
+          setUseLLMSetup={setUseLLMSetup}
+          setAutoDecisionEnabled={setAutoDecisionEnabled}
+          isAutoDecisionActive={isAutoDecisionActive}
+          continuationObserverEnabled={continuationObserverEnabled}
+          setContinuationObserverEnabled={setContinuationObserverEnabled}
+          exitTargetObserverEnabled={exitTargetObserverEnabled}
+          setExitTargetObserverEnabled={setExitTargetObserverEnabled}
+          exitTargetObserver={exitTargetObserver}
+          observerPosition={observerPosition}
+          observerStructureAligned={observerStructureAligned}
+          continuationStrength={continuationStrength}
+          continuationTrend={continuationTrend}
+          currentCandle={currentCandle}
+          strategyParams={strategyParams}
+          setStrategyParams={setStrategyParams}
+          entryFilterParams={entryFilterParams}
+          setEntryFilterParams={setEntryFilterParams}
+          isMa20Visible={isMa20Visible}
+          setIsMa20Visible={setIsMa20Visible}
+          isMa50Visible={isMa50Visible}
+          setIsMa50Visible={setIsMa50Visible}
+          supplyDemandPrimitiveRef={supplyDemandPrimitiveRef}
+          liquidityPoolsPrimitiveRef={liquidityPoolsPrimitiveRef}
+          clearSwingPrimitiveRef={clearSwingPrimitiveRef}
+          fvgPrimitiveRef={fvgPrimitiveRef}
+          liquidityLevelsPrimitiveRef={liquidityLevelsPrimitiveRef}
+          atrPeriodInput={atrPeriodInput}
+          setAtrPeriodInput={setAtrPeriodInput}
+          atrSlMultInput={atrSlMultInput}
+          setAtrSlMultInput={setAtrSlMultInput}
+          atrTpMultInput={atrTpMultInput}
+          setAtrTpMultInput={setAtrTpMultInput}
+          baseRefPriceInput={baseRefPriceInput}
+          setBaseRefPriceInput={setBaseRefPriceInput}
+          beTriggerInput={beTriggerInput}
+          setBeTriggerInput={setBeTriggerInput}
+          beBufferInput={beBufferInput}
+          setBeBufferInput={setBeBufferInput}
+          initialBalanceInput={initialBalanceInput}
+          setInitialBalanceInput={setInitialBalanceInput}
+          initialTpDistInput={initialTpDistInput}
+          setInitialTpDistInput={setInitialTpDistInput}
+          lotSizeInput={lotSizeInput}
+          setLotSizeInput={setLotSizeInput}
+          trailingDistanceInput={trailingDistanceInput}
+          setTrailingDistanceInput={setTrailingDistanceInput}
+          tpTriggerInput={tpTriggerInput}
+          setTpTriggerInput={setTpTriggerInput}
+          tpEkspansiInput={tpEkspansiInput}
+          setTpEkspansiInput={setTpEkspansiInput}
+          maxEkspansiInput={maxEkspansiInput}
+          setMaxEkspansiInput={setMaxEkspansiInput}
+          slSafetyBufferInput={slSafetyBufferInput}
+          setSlSafetyBufferInput={setSlSafetyBufferInput}
+          minSlDistInput={minSlDistInput}
+          setMinSlDistInput={setMinSlDistInput}
+          maxSlDistInput={maxSlDistInput}
+          setMaxSlDistInput={setMaxSlDistInput}
+          profitTargetExitInput={profitTargetExitInput}
+          setProfitTargetExitInput={setProfitTargetExitInput}
+          maxBosCycleInput={maxBosCycleInput}
+          setMaxBosCycleInput={setMaxBosCycleInput}
+        />
+
+        <MonthlySummarySection
+          monthlyPNL={replayMonthlySummary ? replayMonthlySummary.rows : monthlyPNL}
+          monthlySummaryYearFilter={monthlySummaryYearFilter}
+          setMonthlySummaryYearFilter={setMonthlySummaryYearFilter}
+          monthlySummaryPerformanceFilter={monthlySummaryPerformanceFilter}
+          setMonthlySummaryPerformanceFilter={setMonthlySummaryPerformanceFilter}
+          isYearDropdownOpen={isYearDropdownOpen}
+          setIsYearDropdownOpen={setIsYearDropdownOpen}
+          availableYears={AVAILABLE_YEARS}
+          handleMonthRowClick={handleMonthRowClick}
+          strategyParams={strategyParams}
+          positionManagementMode={positionManagementMode}
+          setPositionManagementMode={setPositionManagementMode}
+        />
       </div>
 
 
 
-      {/* Progress popup for Loading Replay Data - Sovereign Platinum Glassmorphism */}
-      {loadProgress.visible && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-slate-900/30 backdrop-blur-md animate-in fade-in duration-200">
-          <style>{`
-            @keyframes spinRing1 {
-              0% { transform: rotateZ(0deg); }
-              100% { transform: rotateZ(360deg); }
-            }
-            @keyframes spinRing2 {
-              0% { transform: rotateZ(0deg) rotateX(30deg); }
-              100% { transform: rotateZ(360deg) rotateX(30deg); }
-            }
-            @keyframes spinRing3 {
-              0% { transform: rotateZ(0deg); }
-              100% { transform: rotateZ(360deg); }
-            }
-            @keyframes pulseCoreDot {
-              0% { transform: scale(0.8); opacity: 0.7; }
-              100% { transform: scale(1.25); opacity: 1; filter: drop-shadow(0 0 10px rgba(2,132,199,0.8)); }
-            }
-          `}</style>
-          
-          <div className="relative w-full max-w-sm rounded-3xl border border-blue-200/90 bg-white/95 p-7 shadow-[0_25px_60px_-15px_rgba(37,99,235,0.22),0_10px_30px_rgba(0,0,0,0.06)] backdrop-blur-2xl text-center flex flex-col items-center animate-in zoom-in-95 duration-200 overflow-hidden">
-            {/* Top Accent Line */}
-            <div className="absolute top-0 left-0 w-full h-[3px] bg-gradient-to-r from-sky-400 via-blue-600 to-indigo-600 shadow-[0_0_12px_rgba(37,99,235,0.5)]" />
+      <ReplayLoadingModal loadProgress={loadProgress} />
 
-            {/* Kinetic 3D Multi-Ring Gyro Stage */}
-            <div className="relative w-32 h-32 mb-5 flex items-center justify-center rounded-2xl bg-gradient-to-br from-sky-50/90 via-blue-50/50 to-indigo-50/60 border border-blue-100/80 shadow-inner" style={{ perspective: "800px" }}>
-              <div
-                className="relative w-24 h-24"
-                style={{
-                  transformStyle: "preserve-3d",
-                  transform: "rotateX(55deg) rotateY(15deg)",
-                }}
-              >
-                {/* Ring 1 - Sapphire Sky */}
-                <div
-                  className="absolute inset-0 rounded-full border-2 border-transparent border-t-sky-500 border-r-sky-500 shadow-[0_0_12px_rgba(2,132,199,0.5)]"
-                  style={{ animation: "spinRing1 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite" }}
-                />
-                {/* Ring 2 - Deep Indigo */}
-                <div
-                  className="absolute inset-2.5 rounded-full border-2 border-transparent border-b-indigo-600 border-l-indigo-600 shadow-[0_0_12px_rgba(79,70,229,0.5)]"
-                  style={{ animation: "spinRing2 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite reverse" }}
-                />
-                {/* Ring 3 - Vibrant Cyan */}
-                <div
-                  className="absolute inset-5 rounded-full border-2 border-transparent border-t-cyan-500 border-l-cyan-500 shadow-[0_0_10px_rgba(6,182,212,0.5)]"
-                  style={{ animation: "spinRing3 2.2s linear infinite" }}
-                />
-                {/* Center Glowing Core */}
-                <div
-                  className="absolute top-1/2 left-1/2 w-3.5 h-3.5 -mt-[7px] -ml-[7px] rounded-full bg-gradient-to-tr from-sky-600 to-indigo-600 shadow-[0_0_12px_rgba(2,132,199,0.9),0_0_20px_rgba(56,189,248,0.8)]"
-                  style={{ animation: "pulseCoreDot 1s ease-in-out infinite alternate" }}
-                />
-              </div>
-            </div>
-
-            {/* Title & Status */}
-            <div className="text-xs font-extrabold uppercase tracking-widest text-sky-700 mb-1 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-sky-600 animate-ping inline-block" />
-              <span>Memuat Dataset Replay</span>
-            </div>
-
-            {/* Percentage Display */}
-            <div className="text-4xl font-black font-mono tracking-tight text-slate-900 mb-1.5">
-              {loadProgress.percent}%
-            </div>
-
-            {/* Step Label */}
-            <div className="text-xs text-slate-600 font-semibold max-w-[280px] truncate mb-4">
-              {loadProgress.step || "Memproses dataset..."}
-            </div>
-
-            {/* Progress Bar Container */}
-            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-blue-200/80 p-0.5 shadow-inner">
-              <div
-                className="h-full bg-gradient-to-r from-sky-500 via-blue-600 to-indigo-600 rounded-full transition-all duration-150 shadow-[0_0_10px_rgba(37,99,235,0.4)]"
-                style={{ width: `${loadProgress.percent}%` }}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* â”€â”€ Transaction Detail Pop-up Modal (100% Identical to trades.tsx) â”€â”€ */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-white/80 backdrop-blur-xl animate-in fade-in duration-200">
-          <div className="w-full max-w-[95vw] xl:max-w-[1400px] bg-white/92 border border-blue-200 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col max-h-[90vh] animate-in zoom-in-95 duration-200 relative">
-            {/* Premium Gradient Top Accent Line */}
-            <div className="absolute top-0 left-0 w-full h-[3px] bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500" />
-
-            {/* Header */}
-            <div className="p-6 pt-7 border-b border-blue-200 flex items-center justify-between bg-white/70">
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-300 border border-cyan-500/15">
-                  <CalendarDays className="size-5" />
-                </div>
-                <div>
-                  <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                    Detail Transaksi - {modalTitle}
-                  </h3>
-                  <p className="text-xs text-slate-500">
-                    Daftar transaksi yang ditutup pada bulan ini
-                  </p>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-[#BFDBFE] transition-all cursor-pointer hover:scale-105 active:scale-95 duration-150"
-                title="Tutup"
-              >
-                <X className="size-5" />
-              </button>
-            </div>
-
-            {/* Content Area */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-5">
-              {isLoadingTrades ? (
-                <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-500">
-                  <Loader2 className="size-8 text-cyan-500 animate-spin" />
-                  <span className="text-sm">Memuat data transaksi...</span>
-                </div>
-              ) : selectedMonthTrades.length === 0 ? (
-                <div className="py-20 text-center text-slate-500 text-sm italic">
-                  Tidak ada transaksi yang tercatat pada bulan ini.
-                </div>
-              ) : (
-                <>
-                  {/* Summary Dashboard Cards */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                    <div className="bg-[#DBEAFE]/30 border border-blue-200/70 rounded-xl p-4 flex flex-col">
-                      <span className="text-xs text-slate-500 uppercase tracking-wider mb-1">Total Trades</span>
-                      <span className="text-2xl font-bold text-slate-800 font-mono">{selectedMonthTrades.length}</span>
-                    </div>
-                    <div className="bg-[#DBEAFE]/30 border border-blue-200/70 rounded-xl p-4 flex flex-col">
-                      <span className="text-xs text-slate-500 uppercase tracking-wider mb-1">Win Rate</span>
-                      <span className="text-2xl font-bold text-cyan-400 font-mono">
-                        {(() => {
-                          const wins = selectedMonthTrades.filter(t => (t.net_profit ?? 0) > 0).length;
-                          return ((wins / selectedMonthTrades.length) * 100).toFixed(1);
-                        })()}%
-                      </span>
-                    </div>
-                    <div className="bg-[#DBEAFE]/30 border border-blue-200/70 rounded-xl p-4 flex flex-col">
-                      <span className="text-xs text-slate-500 uppercase tracking-wider mb-1">Net P&L</span>
-                      <span className={`text-2xl font-bold font-mono ${selectedMonthTrades.reduce((sum, t) => sum + (t.net_profit ?? 0), 0) >= 0 ? "text-emerald-400" : "text-rose-500"
-                        }`}>
-                        {selectedMonthTrades.reduce((sum, t) => sum + (t.net_profit ?? 0), 0) >= 0 ? "+" : ""}
-                        ${selectedMonthTrades.reduce((sum, t) => sum + (t.net_profit ?? 0), 0).toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Trades Detail Table */}
-                  <div className="border border-blue-200/80 rounded-xl overflow-hidden bg-[#F0F6FF]/40">
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm text-left">
-                        <thead className="bg-white/75 border-b border-blue-200 text-slate-500 text-xs uppercase font-semibold whitespace-nowrap">
-                          <tr>
-                            <th className="py-3 px-4">Ticket</th>
-                            <th className="py-3 px-4">Type</th>
-                            <th className="py-3 px-4 text-right">Lot</th>
-                            <th className="py-3 px-4 text-right">Entry Price</th>
-                            <th className="py-3 px-4 text-right">SL</th>
-                            <th className="py-3 px-4 text-right">TP</th>
-                            <th className="py-3 px-4 text-right">Exit Price</th>
-                            <th className="py-3 px-4 text-right">Net Profit</th>
-                            <th className="py-3 px-4">Entry Time</th>
-                            <th className="py-3 px-4">Exit Time</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-blue-200/70 text-slate-800">
-                          {[...selectedMonthTrades]
-                            .sort((a, b) => (a.entry_time || "").localeCompare(b.entry_time || ""))
-                            .map((trade) => {
-                              const isWin = (trade.net_profit ?? 0) >= 0;
-                              return (
-                                <tr key={trade.ticket} className="hover:bg-[#BFDBFE]/50 transition-colors whitespace-nowrap">
-                                  <td className="py-3 px-4 font-mono text-xs text-slate-500">#{trade.ticket}</td>
-                                  <td className="py-3 px-4">
-                                    <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${trade.type === "BUY"
-                                      ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                      : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                                      }`}>
-                                      {trade.type}
-                                    </span>
-                                  </td>
-                                  <td className="py-3 px-4 text-right font-mono">{(getActualLotSize(trade)).toFixed(2)}</td>
-                                  <td className="py-3 px-4 text-right font-mono">${(trade.entry_price ?? 0).toFixed(2)}</td>
-                                  <td className="py-3 px-4 text-right font-mono text-xs text-rose-400/90">
-                                    {trade.sl != null ? `$${trade.sl.toFixed(2)}` : "-"}
-                                  </td>
-                                  <td className="py-3 px-4 text-right font-mono text-xs text-emerald-400/90">
-                                    {trade.tp != null ? `$${trade.tp.toFixed(2)}` : "-"}
-                                  </td>
-                                  <td className="py-3 px-4 text-right font-mono">${(trade.exit_price ?? 0).toFixed(2)}</td>
-                                  <td className={`py-3 px-4 text-right font-mono font-semibold ${isWin ? "text-emerald-400" : "text-rose-500"
-                                    }`}>
-                                    {isWin ? "+" : ""}${(trade.net_profit ?? 0).toFixed(2)}
-                                  </td>
-                                  <td className="py-3 px-4 text-xs text-slate-500">{trade.entry_time}</td>
-                                  <td className="py-3 px-4 text-xs text-slate-500">{trade.exit_time}</td>
-                                </tr>
-                              );
-                            })}
-                        </tbody>
-                      </table>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="p-4 border-t border-blue-200 bg-white/60 flex justify-end">
-              <button
-                onClick={() => setIsModalOpen(false)}
-                className="px-5 py-2 rounded-xl bg-[#BFDBFE] hover:bg-slate-700 text-slate-800 text-sm font-semibold transition-all cursor-pointer"
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <TransactionDetailModal
+        isModalOpen={isModalOpen}
+        setIsModalOpen={setIsModalOpen}
+        modalTitle={modalTitle}
+        isLoadingTrades={isLoadingTrades}
+        selectedMonthTrades={selectedMonthTrades}
+        getActualLotSize={getActualLotSize}
+      />
     </div>
   );
 }

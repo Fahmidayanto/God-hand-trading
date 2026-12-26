@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from "react";
-import { cn } from "@/lib/utils";
-import { CalendarDays, X, Loader2, BarChart3, Briefcase, ClipboardList, TrendingUp, ChevronDown } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useSearchParams } from "react-router";
+import { BarChart3, TrendingUp } from "lucide-react";
 import {
   createChart,
   type IChartApi,
   type ISeriesApi,
   CandlestickSeries,
   LineSeries,
-  LineStyle,
 } from "lightweight-charts";
 import Particles from "@tsparticles/react";
 import { useMarketStructureLines, useSessionZones, useBacktestTrades, type BacktestTrade } from "@/api/mt5_agents";
@@ -27,56 +26,89 @@ import MT5Footer from "./components/MT5Footer";
 import ChartToolbar from "./components/ChartToolbar";
 import InstrumentSelector from "./components/InstrumentSelector";
 import { useMt5Symbol } from "./useMt5Symbol";
+import type {
+  CandleCacheEntry,
+  ChartCandle,
+  ChartTimezoneState,
+  DrawLineProgressState,
+  LoadProgressState,
+  MonthlyPnlItem,
+  MonthlyTradeDetail,
+  Trade,
+  TradesStats,
+} from "./trades/types";
+import {
+  AVAILABLE_MONTHS,
+  buildStructureOverlayLines,
+  computeStructureHash,
+  computeTradesPeriodStats,
+  filterTradesList,
+  formatChartTime,
+  getCandlesPerDay,
+  getWindowStartDate,
+  parseTradeEntryTimestamp,
+  processCandles,
+} from "./trades/tradesHelpers";
+import { TradesStatsGrid } from "./trades/components/TradesStatsGrid";
+import { TradesProgressModals } from "./trades/components/TradesProgressModals";
+import { TradesBottomPanel } from "./trades/components/TradesBottomPanel";
+import { MonthlyTradesModal } from "./trades/components/MonthlyTradesModal";
 
-interface Trade {
-  trade_id: string;
-  symbol: string;
-  type: string;
-  entry_price: number;
-  exit_price: number | null;
-  lot_size: number;
-  pnl: number;
-  status: string;
-  open_time: string;
-}
+const EMPTY_CHART_YEARS: string[] = [];
+const EMPTY_TRADES: Trade[] = [];
+const EMPTY_MONTHLY_PNL: MonthlyPnlItem[] = [];
+const EMPTY_MONTH_TRADES: MonthlyTradeDetail[] = [];
 
-type ChartCandle = {
-  time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  ema200?: number;
-};
-
-const getActualLotSize = (t: any): number => {
-  const entry = t.entry_price ?? 0;
-  const exit = t.exit_price ?? 0;
-  const netProfit = t.net_profit ?? 0;
-  const priceDiff = Math.abs(exit - entry);
-
-  if (priceDiff > 0.01) {
-    const calculatedLot = Math.abs(netProfit) / (priceDiff * 100);
-    const roundedLot = Math.round(calculatedLot * 100) / 100;
-    if (roundedLot >= 0.01 && roundedLot <= 50.0) {
-      return roundedLot;
-    }
-  }
-  return t.lot_size ?? 0.05;
+const PARTICLES_OPTIONS: ComponentProps<typeof Particles>["options"] = {
+  background: { color: { value: "transparent" } },
+  fpsLimit: 60,
+  particles: {
+    number: { value: 80, density: { enable: true } },
+    color: { value: "#3b82f6" },
+    shape: { type: "circle" },
+    opacity: { value: 0.3 },
+    size: { value: { min: 1, max: 3 } },
+    links: {
+      enable: true,
+      distance: 150,
+      color: "#3b82f6",
+      opacity: 0.2,
+      width: 1,
+    },
+    move: {
+      enable: true,
+      speed: 1,
+      direction: "none",
+      outModes: { default: "out" },
+    },
+  },
+  interactivity: {
+    events: {
+      onHover: { enable: true, mode: "grab" },
+      onClick: { enable: true, mode: "push" },
+    },
+    modes: {
+      grab: { distance: 140, links: { opacity: 0.5 } },
+      push: { quantity: 4 },
+    },
+  },
 };
 
 export default function TradesPage() {
   const { symbol, spec } = useMt5Symbol();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pendingDeepLinkDateRef = useRef<string | null>(null);
+  const jumpToDateRef = useRef<((year: string, month: string, day?: string) => Promise<unknown>) | null>(null);
   const priceDecimals = spec.priceDecimals;
   const priceMinMove = spec.priceMinMove;
   const structurePriceTolerance = spec.structurePriceTolerance;
-  const [stats, setStats] = useState({
+  const [stats, setStats] = useState<TradesStats>({
     total_trades: 0,
     win_rate: 0,
     total_pnl: 0,
     open_positions: 0,
   });
-  const [trades, setTrades] = useState<Trade[]>([]);
+  const [trades, setTrades] = useState<Trade[]>(EMPTY_TRADES);
   const [activeFilter, setActiveFilter] = useState("all");
   const [showStructure, setShowStructure] = useState(true);
   const [showSessions, setShowSessions] = useState(true);
@@ -85,18 +117,8 @@ export default function TradesPage() {
   const [activeTimeframe, setActiveTimeframe] = useState("M15"); // Timeframe state
   const [chartCandles, setChartCandles] = useState<ChartCandle[]>([]);
   const latestProgressRef = useRef({ percent: 0, step: '', total: 0 });
-  const [loadProgress, setLoadProgress] = useState<{
-    visible: boolean;
-    percent: number;
-    step: string;
-    total: number;
-  }>({ visible: false, percent: 0, step: '', total: 0 });
-  const [drawLineProgress, setDrawLineProgress] = useState<{
-    visible: boolean;
-    percent: number;
-    current: number;
-    total: number;
-  }>({ visible: false, percent: 0, current: 0, total: 0 });
+  const [loadProgress, setLoadProgress] = useState<LoadProgressState>({ visible: false, percent: 0, step: '', total: 0 });
+  const [drawLineProgress, setDrawLineProgress] = useState<DrawLineProgressState>({ visible: false, percent: 0, current: 0, total: 0 });
 
   // Data loading mode state
   const [dataMode, setDataMode] = useState<'recent' | 'full' | 'loading'>('recent');
@@ -111,31 +133,13 @@ export default function TradesPage() {
   const [selectedYear, setSelectedYear] = useState("2026");
   const [selectedMonth, setSelectedMonth] = useState("06");
   const [isJumping, setIsJumping] = useState(false);
-
-  // Available years (2020-2026)
-  const availableYears = ["2020", "2021", "2022", "2023", "2024", "2025", "2026"];
-
-  // Available months
-  const availableMonths = [
-    { value: "01", label: "January" },
-    { value: "02", label: "February" },
-    { value: "03", label: "March" },
-    { value: "04", label: "April" },
-    { value: "05", label: "May" },
-    { value: "06", label: "June" },
-    { value: "07", label: "July" },
-    { value: "08", label: "August" },
-    { value: "09", label: "September" },
-    { value: "10", label: "October" },
-    { value: "11", label: "November" },
-    { value: "12", label: "December" },
-  ];
+  const [availableChartYears, setAvailableChartYears] = useState<string[]>(EMPTY_CHART_YEARS);
 
   // CHART TIMEZONE DEFAULT = UTC.
   // When the page first opens, UTC is always selected (per requirement).
   // The user can manually switch to 'broker' or 'local'; once switched, that
   // choice is preserved across data refreshes. UTC stays default until then.
-  const [chartTimezone, setChartTimezone] = useState<{ broker_offset_hours: number, display_mode: string, candle_times_are_utc: boolean }>({
+  const [chartTimezone, setChartTimezone] = useState<ChartTimezoneState>({
     broker_offset_hours: 3,
     display_mode: 'utc', // Default to UTC on every page open
     candle_times_are_utc: true
@@ -145,131 +149,64 @@ export default function TradesPage() {
 
   // Tab and Pop-up states for Monthly summary
   const [activeBottomTab, setActiveBottomTab] = useState<'recent-trades' | 'monthly-summary'>('recent-trades');
-  const [monthlyPNL, setMonthlyPNL] = useState<any[]>([]);
-  const [selectedMonthTrades, setSelectedMonthTrades] = useState<any[]>([]);
+  const [monthlyPNL, setMonthlyPNL] = useState<MonthlyPnlItem[]>(EMPTY_MONTHLY_PNL);
+  const availableSummaryYears = useMemo(
+    () => Array.from(new Set(monthlyPNL.map((item) => String(item.year)))).sort(),
+    [monthlyPNL]
+  );
+  const [selectedMonthTrades, setSelectedMonthTrades] = useState<MonthlyTradeDetail[]>(EMPTY_MONTH_TRADES);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalTitle, setModalTitle] = useState("");
   const [isLoadingTrades, setIsLoadingTrades] = useState(false);
   const [monthlySummaryYearFilter, setMonthlySummaryYearFilter] = useState<string>("2026");
   const [monthlySummaryPerformanceFilter, setMonthlySummaryPerformanceFilter] = useState<'all' | 'profit' | 'loss'>('all');
-  const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
 
-  const handleMonthRowClick = async (year: number, monthNum: number, monthLabel: string) => {
+  const handleMonthRowClick = useCallback(async (year: number, monthNum: number, monthLabel: string) => {
     setIsLoadingTrades(true);
     setModalTitle(monthLabel);
     setIsModalOpen(true);
-    setSelectedMonthTrades([]);
+    setSelectedMonthTrades(EMPTY_MONTH_TRADES);
 
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
       const response = await fetch(`${apiUrl}/performance/backtest/monthly-trades?symbol=${encodeURIComponent(symbol)}&year=${year}&month=${monthNum}`);
       if (response.ok) {
         const result = await response.json();
-        setSelectedMonthTrades(result.data || []);
+        setSelectedMonthTrades(result.data || EMPTY_MONTH_TRADES);
       }
     } catch (error) {
       console.error("Error loading monthly trades:", error);
     } finally {
       setIsLoadingTrades(false);
     }
-  };
+  }, [symbol]);
 
-  const handleTradeClick = async (trade: any) => {
-    setIsModalOpen(false);
-
-    const timeParts = trade.entry_time.split(' ')[0].split('.');
-    const year = timeParts[0];
-    const month = timeParts[1];
-
-    const formattedTime = trade.entry_time.replace(/\./g, '-').replace(' ', 'T') + 'Z';
-    const tradeTimestamp = Date.parse(formattedTime) / 1000;
-
-    console.log("ðŸŽ¯ handleTradeClick: jumping to", year, month, "for trade timestamp", tradeTimestamp);
-
-    const loadedCandles = await jumpToDate(year, month);
-
-    const timeScale = chartRef.current?.timeScale();
-    if (!timeScale) return;
-
-    const cacheKey = activeTimeframe;
-    const cachedData = candleCacheRef.current[cacheKey];
-    const candlesToSearch = loadedCandles || (cachedData && fullHistoryLoadedRef.current[cacheKey] 
-      ? cachedData.candles 
-      : chartCandles);
-
-    if (candlesToSearch && candlesToSearch.length > 0) {
-      const idx = candlesToSearch.findIndex((c) => c.time >= tradeTimestamp);
-      if (idx >= 0) {
-        console.log("ðŸŽ¯ Scrolling chart to candle index", idx, "for timestamp", tradeTimestamp);
-        requestAnimationFrame(() => {
-          timeScale.setVisibleLogicalRange({
-            from: (idx - 50) as any,
-            to: (idx + 100) as any,
-          });
-          chartRef.current?.priceScale('right').applyOptions({
-            autoScale: true,
-          });
-        });
-      }
-    }
-  };
-
-  const loadMonthlyPNL = async () => {
+  const loadMonthlyPNL = useCallback(async () => {
     try {
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1';
       const response = await fetch(`${apiUrl}/performance/monthly-pnl?symbol=${encodeURIComponent(symbol)}`);
       if (response.ok) {
         const res = await response.json();
-        setMonthlyPNL(res.data && Array.isArray(res.data) ? res.data : []);
+        const rows = res.data && Array.isArray(res.data) ? res.data : EMPTY_MONTHLY_PNL;
+        setMonthlyPNL(rows);
+        const years: string[] = Array.from(
+          new Set<string>(rows.map((item: any) => String(item.year)))
+        ).sort();
+        if (years.length > 0) {
+          setMonthlySummaryYearFilter((prev) => (years.includes(prev) ? prev : years[years.length - 1]));
+        }
       }
     } catch (error) {
       console.error("Error loading monthly P&L:", error);
     }
-  };
-  // DISABLED: year/month dropdown
-  // const availableYears = ["2020", "2021", "2022", "2023", "2024", "2025", "2026"];
+  }, [symbol]);
+  // DISABLED: month dropdown
   // const [availableMonths, setAvailableMonths] = useState<Array<{label: string, value: number}>>([]);
   // const [selectedMonth, setSelectedMonth] = useState<string>("");
   // const monthsInitialized = useRef(false);
 
   // Track if user has manually changed timezone (don't override if true)
   const userChangedTimezone = useRef(false);
-
-  // Helper function to format time based on timezone mode
-  // This is separate so it can be called with fresh timezone values
-  const indonesianMonths = [
-    'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
-    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
-  ];
-
-  const formatChartTime = (time: number, displayMode: string, brokerOffset: number): string => {
-    const date = new Date(time * 1000);
-    let day: string, month: string, year: number, hours: string, minutes: string;
-
-    if (displayMode === 'utc') {
-      day = String(date.getUTCDate()).padStart(2, '0');
-      month = indonesianMonths[date.getUTCMonth()];
-      year = date.getUTCFullYear();
-      hours = String(date.getUTCHours()).padStart(2, '0');
-      minutes = String(date.getUTCMinutes()).padStart(2, '0');
-    } else if (displayMode === 'broker') {
-      const brokerTime = new Date((time + brokerOffset * 3600) * 1000);
-      day = String(brokerTime.getUTCDate()).padStart(2, '0');
-      month = indonesianMonths[brokerTime.getUTCMonth()];
-      year = brokerTime.getUTCFullYear();
-      hours = String(brokerTime.getUTCHours()).padStart(2, '0');
-      minutes = String(brokerTime.getUTCMinutes()).padStart(2, '0');
-    } else { // local
-      day = String(date.getDate()).padStart(2, '0');
-      month = indonesianMonths[date.getMonth()];
-      year = date.getFullYear();
-      hours = String(date.getHours()).padStart(2, '0');
-      minutes = String(date.getMinutes()).padStart(2, '0');
-    }
-
-    return `${day} ${month} ${year} ${hours}:${minutes}`;
-  };
-
 
   const chartContainerRef = useRef<HTMLDivElement>(null);
   const chartDataLoadedRef = useRef(false);
@@ -292,15 +229,7 @@ export default function TradesPage() {
   // Cache full candle data in memory for instant navigation
   // Key format: "{timeframe}" (e.g., "M15", "H1")
   // This eliminates the need to fetch from API on every month jump
-  const candleCacheRef = useRef<{
-    [key: string]: {
-      candles: ChartCandle[];
-      loadedAt: number; // timestamp when cached
-      fromDate: string; // e.g., "2020-01-01"
-      toDate: string;   // e.g., "2026-06-25"
-      totalCount: number;
-    }
-  }>({});
+  const candleCacheRef = useRef<{ [key: string]: CandleCacheEntry }>({});
 
   // Flag to track if full history has been loaded for current timeframe
   const fullHistoryLoadedRef = useRef<{ [key: string]: boolean }>({});
@@ -333,17 +262,7 @@ export default function TradesPage() {
   // Load backtest trades for Entry/SL/TP overlay
   const { data: backtestTradesData } = useBacktestTrades(symbol);
 
-  const processCandles = (candles: any[]): ChartCandle[] =>
-    candles.map((candle: any) => ({
-      time: candle.time as number,
-      open: candle.open,
-      high: candle.high,
-      low: candle.low,
-      close: candle.close,
-      ema200: candle.ema200,
-    }));
-
-  const updateEma200Series = (candles: ChartCandle[]) => {
+  const updateEma200Series = useCallback((candles: ChartCandle[]) => {
     if (!ema200SeriesRef.current) return;
 
     const ema200Data = candles
@@ -354,17 +273,17 @@ export default function TradesPage() {
       }));
 
     ema200SeriesRef.current.setData(ema200Data as any);
-  };
+  }, []);
 
-  const updateLoadedCandles = (candles: ChartCandle[], count = candles.length) => {
+  const updateLoadedCandles = useCallback((candles: ChartCandle[], count = candles.length) => {
     candlestickSeriesRef.current?.setData(candles as any);
     setChartCandles(candles);
     setCandlesCount(count);
     updateEma200Series(candles);
     sessionZonesPrimitiveRef.current?.setCandleTimes(candles.map((candle) => candle.time));
-  };
+  }, [updateEma200Series]);
 
-  const cacheFullHistory = (timeframe: string, candles: ChartCandle[]) => {
+  const cacheFullHistory = useCallback((timeframe: string, candles: ChartCandle[]) => {
     candleCacheRef.current[timeframe] = {
       candles,
       loadedAt: Date.now(),
@@ -373,9 +292,9 @@ export default function TradesPage() {
       totalCount: candles.length,
     };
     fullHistoryLoadedRef.current[timeframe] = true;
-  };
+  }, []);
 
-  const focusChartOnDate = (centerDate: string, delayMs = 50, candles?: ChartCandle[]) => {
+  const focusChartOnDate = useCallback((centerDate: string, delayMs = 50, candles?: ChartCandle[]) => {
     const centerTimestamp = Date.parse(`${centerDate}T00:00:00Z`) / 1000;
 
     const doScroll = () => {
@@ -400,13 +319,7 @@ export default function TradesPage() {
     } else {
       setTimeout(() => requestAnimationFrame(doScroll), delayMs);
     }
-  };
-
-  const getWindowStartDate = (centerDate: string) => {
-    const windowStart = new Date(`${centerDate}T00:00:00Z`);
-    windowStart.setUTCMonth(windowStart.getUTCMonth() - 3);
-    return windowStart.toISOString().split('T')[0];
-  };
+  }, []);
 
   useEffect(() => {
     console.log('ðŸ“Š Chart initialization effect triggered');
@@ -570,70 +483,47 @@ export default function TradesPage() {
     }
   }, [activeBottomTab, activeTimeframe, symbol]);
 
+  useEffect(() => {
+    let cancelled = false;
+    setAvailableChartYears([]);
+
+    const loadAvailableChartYears = async () => {
+      try {
+        const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:8000/api/v1";
+        const response = await fetch(
+          `${apiUrl}/trading/replay/months?symbol=${encodeURIComponent(symbol)}`
+        );
+        if (!response.ok || cancelled) return;
+        const rows: Array<{ year: number; month: number }> = await response.json();
+        if (cancelled || !Array.isArray(rows)) return;
+
+        const years = Array.from(new Set(rows.map((row) => String(row.year)))).sort();
+        setAvailableChartYears(years);
+        if (years.length > 0) {
+          setSelectedYear((prev) => (years.includes(prev) ? prev : years[years.length - 1]));
+        }
+      } catch (error) {
+        if (!cancelled) console.error("Error loading available chart years:", error);
+      }
+    };
+
+    loadAvailableChartYears();
+    return () => {
+      cancelled = true;
+    };
+  }, [symbol]);
+
   // Dynamic stats calculation based on dropdown filter (Jan - selectedMonth)
   useEffect(() => {
     if (activeTimeframe === "M1") return; // Skip in live mode (M1)
     if (!backtestTradesData || !backtestTradesData.trades) return;
 
-    const tradesList = backtestTradesData.trades;
-
-    // Start of the selected year
-    const startTimestamp = Date.parse(`${selectedYear}-01-01T00:00:00Z`) / 1000;
-
-    // End of the selected month
-    const nextMonth = parseInt(selectedMonth) + 1;
-    const endYear = nextMonth > 12 ? parseInt(selectedYear) + 1 : parseInt(selectedYear);
-    const endMonth = nextMonth > 12 ? 1 : nextMonth;
-    const endMonthStr = String(endMonth).padStart(2, '0');
-    const endTimestamp = Date.parse(`${endYear}-${endMonthStr}-01T00:00:00Z`) / 1000;
-
-    // Filter closed trades within the range (January to selected month)
-    const filteredClosed = tradesList.filter((t: BacktestTrade) => {
-      const isClosed = t.exit_time_ts !== null && t.exit_time !== null && t.exit_time !== '1970.01.01 00:00:00';
-      if (!isClosed) return false;
-      const exitTs = t.exit_time_ts!;
-      return exitTs >= startTimestamp && exitTs < endTimestamp;
-    });
-
-    // Filter open trades within the range
-    const filteredOpen = tradesList.filter((t: BacktestTrade) => {
-      const isClosed = t.exit_time_ts !== null && t.exit_time !== null && t.exit_time !== '1970.01.01 00:00:00';
-      if (isClosed) return false;
-      return t.entry_time_ts >= startTimestamp && t.entry_time_ts < endTimestamp;
-    });
-
-    const totalTrades = filteredClosed.length;
-    const winCount = filteredClosed.filter((t: BacktestTrade) => t.profit > 0).length;
-    const winRate = totalTrades > 0 ? (winCount / totalTrades) * 100 : 0;
-    const totalPnL = filteredClosed.reduce((sum: number, t: BacktestTrade) => sum + t.profit, 0);
-
-    setStats({
-      total_trades: totalTrades,
-      win_rate: winRate,
-      total_pnl: totalPnL,
-      open_positions: filteredOpen.length,
-    });
-
-    // Map BacktestTrade to Trade interface for the table
-    const mappedTrades: Trade[] = [...filteredClosed, ...filteredOpen].map((t: BacktestTrade) => {
-      const ticket = (t as any).ticket;
-      const tradeId = (t as any).trade_id || (ticket ? `#TRD-${String(ticket).padStart(3, '0')}` : `#TRD-${t.entry_time_ts}`);
-      return {
-        trade_id: tradeId,
-        symbol: t.symbol,
-        type: t.type,
-        entry_price: t.entry_price,
-        exit_price: t.exit_price,
-        lot_size: t.lot_size,
-        pnl: t.profit,
-        status: t.exit_time_ts !== null && t.exit_time !== null && t.exit_time !== '1970.01.01 00:00:00' ? "CLOSED" : "OPEN",
-        open_time: t.entry_time,
-      };
-    });
-
-    // Sort by open time descending
-    mappedTrades.sort((a, b) => new Date(b.open_time).getTime() - new Date(a.open_time).getTime());
-
+    const { stats: nextStats, mappedTrades } = computeTradesPeriodStats(
+      backtestTradesData.trades,
+      selectedYear,
+      selectedMonth
+    );
+    setStats(nextStats);
     setTrades(mappedTrades);
   }, [backtestTradesData, selectedYear, selectedMonth, activeTimeframe]);
 
@@ -764,14 +654,7 @@ export default function TradesPage() {
               }
 
               // Calculate how many candles are in 5 days for the active timeframe
-              let candlesPerDay = 96; // Default to M15 (24 * 4)
-              if (activeTimeframe === "H1") {
-                candlesPerDay = 24;
-              } else if (activeTimeframe === "H4") {
-                candlesPerDay = 6;
-              } else if (activeTimeframe === "D1" || activeTimeframe === "D") {
-                candlesPerDay = 1;
-              }
+              const candlesPerDay = getCandlesPerDay(activeTimeframe);
 
               const totalCandles = candlesPerDay * 5;
               const halfCount = Math.max(15, Math.floor(totalCandles / 2)); // Minimum 15 candles
@@ -859,7 +742,7 @@ export default function TradesPage() {
   };
 
   // Load full history function with caching
-  const loadFullHistory = async () => {
+  const loadFullHistory = useCallback(async () => {
     latestProgressRef.current = { percent: 0, step: 'Counting rows...', total: 0 };
     setLoadProgress({ visible: true, percent: 0, step: 'Counting rows...', total: 0 });
 
@@ -979,12 +862,12 @@ export default function TradesPage() {
     } finally {
       setLoadProgress({ visible: false, percent: 100, step: '', total: 0 });
     }
-  };
+  }, [activeTimeframe, symbol, showStructure, structureLines, updateLoadedCandles, cacheFullHistory]);
 
-  // Jump to specific year/month function (refactored to use cache)
-  const jumpToDate = async (year: string, month: string) => {
-    const centerDate = `${year}-${month}-01`;
-    console.log('ðŸŽ¯ jumpToDate ENTER', { year, month, centerDate, cacheKey: activeTimeframe });
+  // Jump to specific year/month/day function (refactored to use cache)
+  const jumpToDate = useCallback(async (year: string, month: string, day: string = "01") => {
+    const centerDate = `${year}-${month}-${day}`;
+    console.log('ðŸŽ¯ jumpToDate ENTER', { year, month, day, centerDate, cacheKey: activeTimeframe });
 
     setIsJumping(true);
 
@@ -1082,7 +965,53 @@ export default function TradesPage() {
       setIsJumping(false);
     }
     return undefined;
-  };
+  }, [activeTimeframe, symbol, showStructure, structureLines, updateLoadedCandles, focusChartOnDate]);
+
+  // Keep latest jumpToDate in ref so deep-link retry never gets cancelled on re-render
+  jumpToDateRef.current = jumpToDate;
+
+  // Handle deep-link from Vibranium Guide: /mt5/trades?date=YYYY-MM-DD
+  useEffect(() => {
+    const dateParam = searchParams.get("date");
+    if (!dateParam || !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) return;
+    pendingDeepLinkDateRef.current = dateParam;
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete("date");
+    setSearchParams(nextParams, { replace: true });
+  }, [searchParams, setSearchParams]);
+
+  // Execute pending deep-link jump once chart & series are mounted
+  useEffect(() => {
+    const dateStr = pendingDeepLinkDateRef.current;
+    if (!dateStr) return;
+    const [y, m, d] = dateStr.split("-");
+    setSelectedYear(y);
+    setSelectedMonth(m);
+
+    let attempts = 0;
+    const maxAttempts = 25;
+    const interval = window.setInterval(() => {
+      attempts += 1;
+      const target = pendingDeepLinkDateRef.current;
+      if (!target) {
+        window.clearInterval(interval);
+        return;
+      }
+      if (chartRef.current && candlestickSeriesRef.current && jumpToDateRef.current) {
+        pendingDeepLinkDateRef.current = null;
+        window.clearInterval(interval);
+        const [py, pm, pd] = target.split("-");
+        void jumpToDateRef.current(py, pm, pd);
+        return;
+      }
+      if (attempts >= maxAttempts) {
+        pendingDeepLinkDateRef.current = null;
+        window.clearInterval(interval);
+      }
+    }, 150);
+
+    return () => window.clearInterval(interval);
+  }, [searchParams]);
 
   // Handle year change - jump to January of selected year
   // Handle timeframe change - keep visible center date and reset zoom/auto-scale
@@ -1099,30 +1028,62 @@ export default function TradesPage() {
     setActiveTimeframe(newTimeframe);
   };
 
-  const handleYearChange = (newYear: string) => {
+  const handleYearChange = useCallback((newYear: string) => {
     setSelectedYear(newYear);
     setSelectedMonth("01"); // Reset to January when year changes
     jumpToDate(newYear, "01");
-  };
+  }, [jumpToDate]);
 
   // Handle month change - jump to selected month of current year
-  const handleMonthChange = (newMonth: string) => {
+  const handleMonthChange = useCallback((newMonth: string) => {
     setSelectedMonth(newMonth);
     jumpToDate(selectedYear, newMonth);
-  };
+  }, [jumpToDate, selectedYear]);
+
+  const handleTradeClick = useCallback(async (trade: MonthlyTradeDetail) => {
+    setIsModalOpen(false);
+
+    const { year, month, timestamp: tradeTimestamp } = parseTradeEntryTimestamp(trade.entry_time);
+
+    const loadedCandles = await jumpToDate(year, month);
+
+    const timeScale = chartRef.current?.timeScale();
+    if (!timeScale) return;
+
+    const cacheKey = activeTimeframe;
+    const cachedData = candleCacheRef.current[cacheKey];
+    const candlesToSearch = loadedCandles || (cachedData && fullHistoryLoadedRef.current[cacheKey]
+      ? cachedData.candles
+      : chartCandles);
+
+    if (candlesToSearch && candlesToSearch.length > 0) {
+      const idx = candlesToSearch.findIndex((c) => c.time >= tradeTimestamp);
+      if (idx >= 0) {
+        requestAnimationFrame(() => {
+          timeScale.setVisibleLogicalRange({
+            from: (idx - 50) as any,
+            to: (idx + 100) as any,
+          });
+          chartRef.current?.priceScale('right').applyOptions({
+            autoScale: true,
+          });
+        });
+      }
+    }
+  }, [jumpToDate, activeTimeframe, chartCandles]);
 
   // Handle timezone change - extracted so it can be reused by the toolbar
-  const handleTimezoneChange = (newMode: "utc" | "broker" | "local") => {
+  const handleTimezoneChange = useCallback((newMode: "utc" | "broker" | "local") => {
     console.log("ðŸ”„ TIMEZONE CHANGE TRIGGERED");
-    console.log("  Previous mode:", chartTimezone.display_mode);
+    console.log("  Previous mode:", chartTimezoneRef.current.display_mode);
     console.log("  New mode:", newMode);
-    console.log("  Previous state:", chartTimezone);
+    console.log("  Previous state:", chartTimezoneRef.current);
 
     // Mark that user manually changed timezone
     userChangedTimezone.current = true;
     console.log("  ðŸ”’ User changed timezone flag set to TRUE");
 
-    const newTimezone = { ...chartTimezone, display_mode: newMode };
+    const newTimezone = { ...chartTimezoneRef.current, display_mode: newMode };
     console.log("  New state to set:", newTimezone);
 
     setChartTimezone(newTimezone);
@@ -1169,28 +1130,28 @@ export default function TradesPage() {
     }
 
     console.log("ðŸ”„ TIMEZONE CHANGE HANDLER COMPLETE\n");
-  };
+  }, []);
 
   // Zoom controls
-  const handleZoomIn = () => {
+  const handleZoomIn = useCallback(() => {
     if (!chartRef.current) return;
     const ts = chartRef.current.timeScale();
     const current = ts.options().barSpacing ?? 8;
     ts.applyOptions({ barSpacing: Math.min(current * 1.2, 30) });
-  };
+  }, []);
 
-  const handleZoomOut = () => {
+  const handleZoomOut = useCallback(() => {
     if (!chartRef.current) return;
     const ts = chartRef.current.timeScale();
     const current = ts.options().barSpacing ?? 8;
     ts.applyOptions({ barSpacing: Math.max(current / 1.2, 0.01) });
-  };
+  }, []);
 
-  const handleResetZoom = () => {
+  const handleResetZoom = useCallback(() => {
     if (!chartRef.current) return;
     chartRef.current.priceScale('right').applyOptions({ autoScale: true });
     chartRef.current.timeScale().applyOptions({ barSpacing: 8 });
-  };
+  }, []);
 
   // Guard to prevent concurrent executions
   const overlayGuardRef = useRef(false);
@@ -1345,305 +1306,17 @@ export default function TradesPage() {
     // Use provided candles or fall back to state (for effect-triggered calls)
     const candlesToUse = candles ?? chartCandles;
 
-    const shouldFilterByTimeframe = activeTimeframe === "M15";
-    const filterByTimeframe = <T extends { timeframe?: string }>(items: T[] | undefined | null): T[] => {
-      if (!items) return [];
-      return shouldFilterByTimeframe ? items.filter((item) => item.timeframe === "M15") : items;
-    };
-
-    // Filter structure lines by date to only draw visible/recent lines (prevents drawing thousands of off-screen lines)
-    const fromTimestamp = candlesToUse.length > 0 ? candlesToUse[0].time : Date.parse(chartFromDate) / 1000;
-    const filterByDateRange = <T extends { timestamp: number }>(items: T[] | undefined | null): T[] => {
-      if (!items) return [];
-      const threshold = fromTimestamp - 7 * 24 * 3600; // 7-day padding
-      return items.filter((item) => {
-        const t = item.timestamp > 1e10 ? Math.floor(item.timestamp / 1000) : item.timestamp;
-        return t >= threshold;
-      });
-    };
-
-    const filteredBosLines = filterByDateRange(filterByTimeframe(structureLines.bos_lines));
-    const filteredChochLines = filterByDateRange(filterByTimeframe(structureLines.choch_lines));
-    const filteredHhPoints = filterByDateRange(filterByTimeframe(structureLines.hh_points));
-    const filteredLlPoints = filterByDateRange(filterByTimeframe(structureLines.ll_points));
-
-    // Build O(1) lookup map once â€” eliminates O(n) candle scans per line (n=200k)
-    const candleTimeMap = new Map<number, ChartCandle>();
-    const candleTimeArray: number[] = [];
-    for (let i = 0; i < candlesToUse.length; i++) {
-      const c = candlesToUse[i];
-      candleTimeMap.set(c.time, c as ChartCandle);
-      candleTimeArray.push(c.time);
-    }
-    // Binary search helper: returns index of first candle with time >= target
-    const lowerBound = (target: number): number => {
-      let lo = 0, hi = candleTimeArray.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (candleTimeArray[mid] < target) lo = mid + 1;
-        else hi = mid;
-      }
-      return lo;
-    };
-
     // Clear primitive lines
     structurePrimitiveRef.current?.setLines([]);
 
-    // Helper: find when a price level was first formed in HH/LL data (isolated per instrument spec).
-    const PRICE_TOLERANCE_VAL = structurePriceTolerance;
-    const getPriceBucket = (p: number) => Math.round(p / PRICE_TOLERANCE_VAL);
-
-    // Pre-group HH points by price bucket for O(1) lookup
-    const hhFormationMap = new Map<number, number>();
-    filteredHhPoints.forEach(point => {
-      const bucket = getPriceBucket(point.price);
-      const t = point.timestamp > 1e10 ? Math.floor(point.timestamp / 1000) : point.timestamp;
-      const existing = hhFormationMap.get(bucket);
-      if (existing === undefined || t < existing) {
-        hhFormationMap.set(bucket, t);
-      }
+    const linesToDraw: StructureLineItem[] = buildStructureOverlayLines({
+      candlesToUse,
+      structureLines,
+      activeTimeframe,
+      chartFromDate,
+      priceDecimals,
+      structurePriceTolerance,
     });
-
-    // Pre-group LL points by price bucket for O(1) lookup
-    const llFormationMap = new Map<number, number>();
-    filteredLlPoints.forEach(point => {
-      const bucket = getPriceBucket(point.price);
-      const t = point.timestamp > 1e10 ? Math.floor(point.timestamp / 1000) : point.timestamp;
-      const existing = llFormationMap.get(bucket);
-      if (existing === undefined || t < existing) {
-        llFormationMap.set(bucket, t);
-      }
-    });
-
-    // Helper: find when a price level was first formed in HH/LL data.
-    const findLevelFormationTime = (
-      levelPrice: number,
-      direction: string, // 'BULLISH' or 'BEARISH'
-    ): number | undefined => {
-      const isBullish = (direction || '').toUpperCase() === 'BULLISH';
-      const bucket = getPriceBucket(levelPrice);
-      
-      let matchTime: number | undefined;
-      const mapToUse = isBullish ? hhFormationMap : llFormationMap;
-      
-      // Check target bucket and adjacent buckets for floating point tolerance
-      for (const b of [bucket - 1, bucket, bucket + 1]) {
-        const t = mapToUse.get(b);
-        if (t !== undefined) {
-          if (matchTime === undefined || t < matchTime) {
-            matchTime = t;
-          }
-        }
-      }
-      return matchTime;
-    };
-
-    // Collect all lines to draw
-    const linesToDraw: StructureLineItem[] = [];
-
-    const createHorizontalLine = (
-      price: number,
-      timestamp: number,
-      color: string,
-      lineWidth: number,
-      lineStyle: number,
-      label: string,
-      lineType?: 'HH' | 'LL' | 'BOS_CHOCH',
-      levelFormationTime?: number, // For BoS/CHoCH: when the broken level was first formed (seconds)
-    ) => {
-      try {
-        // CRITICAL: Check if timestamp is in milliseconds or seconds
-        const isMilliseconds = timestamp > 10000000000;
-        const eventTimeSeconds = isMilliseconds ? Math.floor(timestamp / 1000) : timestamp;
-        
-        // Determine start and end time based on line type
-        let startTimeSeconds: number;
-        let endTimeSeconds: number;
-        
-        const timeframePeriods: {[key: string]: number} = {
-          'M15': 900,   // 15 minutes
-          'M30': 1800,  // 30 minutes
-          'H1': 3600,   // 1 hour
-          'H4': 14400,  // 4 hours
-          'D1': 86400,  // 1 day
-        };
-
-        const lastCandleTime: number | null = candlesToUse.length > 0
-          ? candlesToUse[candlesToUse.length - 1].time
-          : null;
-        
-        if (lineType === 'BOS_CHOCH') {
-          const timeframePeriod = timeframePeriods[activeTimeframe] ?? 900;
-          const formationFallback = Math.max(0, eventTimeSeconds - timeframePeriod);
-          startTimeSeconds = levelFormationTime ?? formationFallback;
-          endTimeSeconds = eventTimeSeconds;
-
-          // find the first candle after formation whose high/low crosses `price`
-          const dirUp = color === '#10b981';
-          const bosStart = lowerBound(startTimeSeconds + 1);
-          for (let i = bosStart; i < candleTimeArray.length; i++) {
-            const candle = candlesToUse[i];
-            if (candle.time > endTimeSeconds) break;
-            const crossed = dirUp ? candle.high > price : candle.low < price;
-            if (crossed) {
-              endTimeSeconds = candle.time;
-              break;
-            }
-          }
-        } else {
-          startTimeSeconds = eventTimeSeconds;
-          endTimeSeconds = lastCandleTime ?? eventTimeSeconds;
-        }
-        
-        // Find the breaking candle for HH/LL lines â€” cap at 20 candles after formation
-        if (lineType === 'HH' || lineType === 'LL') {
-          const hhStart = lowerBound(startTimeSeconds + 1);
-          const endIdx = Math.min(hhStart + 20, candleTimeArray.length);
-          let broke = false;
-          for (let i = hhStart; i < endIdx; i++) {
-            const candle = candlesToUse[i];
-            if ((lineType === 'HH' ? candle.high > price : candle.low < price)) {
-              endTimeSeconds = candle.time;
-              broke = true;
-              break;
-            }
-          }
-          if (!broke && endIdx > hhStart) {
-            endTimeSeconds = candlesToUse[endIdx - 1].time;
-          }
-        }
-        
-        // Always start line from the actual candle OPEN time (not close time)
-        let actualStartTime = startTimeSeconds;
-        const matchingCandle = candleTimeMap.get(startTimeSeconds);
-        
-        if (!matchingCandle) {
-          const idx = lowerBound(startTimeSeconds);
-          if (idx > 0) {
-            actualStartTime = candleTimeArray[idx - 1];
-          } else if (idx < candleTimeArray.length) {
-            actualStartTime = candleTimeArray[idx];
-          }
-        }
-        
-        // Safety check: skip if start >= end
-        if (actualStartTime >= endTimeSeconds) {
-          return false;
-        }
-
-        // Add to our linesToDraw array instead of creating a series!
-        linesToDraw.push({
-          price,
-          startTime: actualStartTime,
-          endTime: endTimeSeconds,
-          color,
-          lineWidth,
-          lineStyle,
-          label,
-          isResistance: lineType !== 'LL',
-        });
-        return true;
-      } catch (e) {
-        console.error('Error creating line:', e);
-        return false;
-      }
-    };
-
-    // Add BoS lines to queue
-    filteredBosLines.forEach((bos) => {
-      const color = (bos.direction || '').toUpperCase() === 'BULLISH' ? '#10b981' : '#ef4444';
-      const formationTime = bos.price
-        ? findLevelFormationTime(bos.price, bos.direction)
-        : undefined;
-      createHorizontalLine(
-        bos.price,
-        bos.timestamp,
-        color,
-        2,
-        LineStyle.Solid,
-        `BoS ${bos.price.toFixed(priceDecimals)}`,
-        'BOS_CHOCH',
-        formationTime,
-      );
-    });
-
-    // Add CHoCH lines to queue
-    filteredChochLines.forEach((choch) => {
-      const eventTime = choch.timestamp;
-      const formationTime = choch.price
-        ? findLevelFormationTime(choch.price, choch.direction)
-        : undefined;
-      const color = (choch.direction || '').toUpperCase() === 'BULLISH' ? '#10b981' : '#ef4444';
-      createHorizontalLine(
-        choch.price,
-        eventTime,
-        color,
-        2,
-        LineStyle.Dashed,
-        `CHoCH ${choch.price.toFixed(priceDecimals)}`,
-        'BOS_CHOCH',
-        formationTime,
-      );
-    });
-
-    // Add HH lines to queue
-    const bosChochPrices = new Set<number>();
-    const PRICE_TOLERANCE = structurePriceTolerance;
-    const allBos = filteredBosLines;
-    const allChoch = filteredChochLines;
-    [...allBos, ...allChoch].forEach((evt) => {
-      if (evt.price != null) {
-        bosChochPrices.add(Math.round(evt.price / PRICE_TOLERANCE));
-      }
-    });
-    const priceMatchesBosChoch = (price: number): boolean => {
-      if (bosChochPrices.size === 0) return false;
-      const key = Math.round(price / PRICE_TOLERANCE);
-      return bosChochPrices.has(key) ||
-             bosChochPrices.has(key - 1) ||
-             bosChochPrices.has(key + 1);
-    };
-
-    if (filteredHhPoints && filteredHhPoints.length > 0) {
-      filteredHhPoints.forEach((hh) => {
-        if (priceMatchesBosChoch(hh.price)) return;
-        const isH1 = hh.timeframe === 'H1';
-        const color = isH1 ? '#1e40af' : '#60a5fa'; // Dark blue for H1, Light blue for M15
-        const lineWidth = isH1 ? 2 : 1.5;
-        const lineStyle = isH1 ? LineStyle.Dashed : LineStyle.Dotted;
-        const label = `HH [${hh.timeframe}] ${hh.price.toFixed(priceDecimals)}`;
-        createHorizontalLine(
-          hh.price,
-          hh.timestamp,
-          color,
-          lineWidth,
-          lineStyle,
-          label,
-          'HH',
-        );
-      });
-    }
-
-    // Add LL lines to queue
-    if (filteredLlPoints && filteredLlPoints.length > 0) {
-      filteredLlPoints.forEach((ll) => {
-        if (priceMatchesBosChoch(ll.price)) return;
-        const isH1 = ll.timeframe === 'H1';
-        const color = isH1 ? '#c2410c' : '#fb923c'; // Dark orange for H1, Light orange for M15
-        const lineWidth = isH1 ? 2 : 1.5;
-        const lineStyle = isH1 ? LineStyle.Dashed : LineStyle.Dotted;
-        const label = `LL [${ll.timeframe}] ${ll.price.toFixed(priceDecimals)}`;
-        createHorizontalLine(
-          ll.price,
-          ll.timestamp,
-          color,
-          lineWidth,
-          lineStyle,
-          label,
-          'LL',
-        );
-      });
-    }
 
     const totalLines = linesToDraw.length;
 
@@ -1695,17 +1368,7 @@ export default function TradesPage() {
     // redundant redraws from 30s refetch cycles with identical data)
     if (showStructure && structureLines && chartRef.current && candlestickSeriesRef.current && chartCandles.length > 0) {
       structurePrimitiveRef.current?.setVisible(true);
-      // Mirror the filtering logic in overlayMarketStructure so the hash changes
-      // when the active timeframe switches between M15 (filtered) and others (all).
-      const shouldFilterByTimeframe = activeTimeframe === "M15";
-      const filterCount = (items?: Array<{ timeframe?: string }>) => {
-        if (!items) return 0;
-        return shouldFilterByTimeframe
-          ? items.filter((item) => item.timeframe === "M15").length
-          : items.length;
-      };
-      const lastCandleTime = chartCandles.length > 0 ? chartCandles[chartCandles.length - 1].time : 0;
-      const hash = `${activeTimeframe}|${chartCandles.length}|${lastCandleTime}|${structureLines.total_points}|${filterCount(structureLines.bos_lines)}|${filterCount(structureLines.choch_lines)}|${filterCount(structureLines.hh_points)}|${filterCount(structureLines.ll_points)}`;
+      const hash = computeStructureHash(activeTimeframe, chartCandles, structureLines);
       if (hash !== structureLinesVersionRef.current) {
         structureLinesVersionRef.current = hash;
         overlayMarketStructure(chartCandles);
@@ -1847,11 +1510,11 @@ export default function TradesPage() {
     }
   };
 
-  const filterTrades = (filter: string) => {
+  const filterTrades = useCallback((filter: string) => {
     setActiveFilter(filter);
-  };
+  }, []);
 
-  const changeTimeframe = (tf: string) => {
+  const changeTimeframe = useCallback((tf: string) => {
     console.log('ðŸ”„ Changing timeframe to:', tf);
 
     if (chartRef.current) {
@@ -1901,7 +1564,19 @@ export default function TradesPage() {
         loadChartData(true, 'recent', tf);
       }
     }
-  };
+  }, [activeTimeframe, showStructure, structureLines, updateLoadedCandles]);
+
+  const handleToggleStructure = useCallback(() => setShowStructure((prev) => !prev), []);
+  const handleToggleSessions = useCallback(() => setShowSessions((prev) => !prev), []);
+  const handleToggleEMA200 = useCallback(() => setShowEMA200((prev) => !prev), []);
+  const handleToggleTrades = useCallback(() => setShowTrades((prev) => !prev), []);
+  const handleRefreshChart = useCallback(() => {
+    loadChartData(true, dataMode as "recent" | "full");
+  }, [dataMode]);
+  const handleLoadAllHistory = useCallback(() => {
+    loadChartData(true, "full");
+  }, []);
+  const handleCloseModal = useCallback(() => setIsModalOpen(false), []);
 
   // DISABLED: year dropdown handler
   // const changeYear = (year: string) => {
@@ -1967,14 +1642,29 @@ export default function TradesPage() {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
-  const filteredTrades = trades.filter((trade) => {
-    if (activeFilter === "all") return true;
-    if (activeFilter === "open") return trade.status === "OPEN";
-    if (activeFilter === "closed") return trade.status === "CLOSED";
-    if (activeFilter === "profit") return trade.pnl > 0;
-    if (activeFilter === "loss") return trade.pnl < 0;
-    return true;
-  });
+  const filteredTrades = useMemo(
+    () => filterTradesList(trades, activeFilter),
+    [trades, activeFilter]
+  );
+
+  const selectedMonthLabel = useMemo(
+    () => AVAILABLE_MONTHS.find((m) => m.value === selectedMonth)?.label ?? selectedMonth,
+    [selectedMonth]
+  );
+  const totalTradesBadge = activeTimeframe === "M1" ? "LIVE M1" : `${selectedYear} BACKTEST`;
+  const totalTradesSubtitle = activeTimeframe === "M1" ? "Last 30 days history" : `Jan - ${selectedMonthLabel} ${selectedYear}`;
+  const winRateSubtitleSuffix = activeTimeframe === "M1" ? "Live session" : "Cumulative period";
+  const totalPnlSubtitle = `Jan - ${selectedMonthLabel} ${selectedYear}`;
+
+  const instrumentSlot = useMemo(() => <InstrumentSelector align="left" />, []);
+  const chartTitle = useMemo(
+    () => (
+      <span className="text-xl font-semibold inline-flex items-center gap-2">
+        <TrendingUp size={18} aria-hidden="true" /> {symbol} {activeTimeframe} Chart
+      </span>
+    ),
+    [symbol, activeTimeframe]
+  );
 
   return (
     <div
@@ -1989,40 +1679,7 @@ export default function TradesPage() {
     >
       <Particles
         id="tsparticles-trades"
-        options={{
-          background: { color: { value: "transparent" } },
-          fpsLimit: 60,
-          particles: {
-            number: { value: 80, density: { enable: true } },
-            color: { value: "#3b82f6" },
-            shape: { type: "circle" },
-            opacity: { value: 0.3 },
-            size: { value: { min: 1, max: 3 } },
-            links: {
-              enable: true,
-              distance: 150,
-              color: "#3b82f6",
-              opacity: 0.2,
-              width: 1,
-            },
-            move: {
-              enable: true,
-              speed: 1,
-              direction: "none",
-              outModes: { default: "out" },
-            },
-          },
-          interactivity: {
-            events: {
-              onHover: { enable: true, mode: "grab" },
-              onClick: { enable: true, mode: "push" },
-            },
-            modes: {
-              grab: { distance: 140, links: { opacity: 0.5 } },
-              push: { quantity: 4 },
-            },
-          },
-        }}
+        options={PARTICLES_OPTIONS}
         className="fixed inset-0 pointer-events-none"
         style={{ zIndex: 0 }}
       />
@@ -2064,110 +1721,45 @@ export default function TradesPage() {
           </div>
 
           {/* Stats Grid - Theme 09 Sapphire Platinum Sovereign Cards */}
-          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-            {/* Card 1: Total Trades */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Trades</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  {activeTimeframe === "M1" ? "LIVE M1" : `${selectedYear} BACKTEST`}
-                </span>
-              </div>
-              <div className="font-sans text-2xl sm:text-[28px] font-black tracking-tight text-slate-900">
-                {stats.total_trades.toLocaleString()}
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span>{activeTimeframe === "M1" ? "Last 30 days history" : `Jan - ${availableMonths.find((m) => m.value === selectedMonth)?.label ?? selectedMonth} ${selectedYear}`}</span>
-              </div>
-            </div>
-
-            {/* Card 2: Win Rate */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Win Rate</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  {stats.win_rate >= 50 ? "PROFITABLE" : "DRAWDOWN"}
-                </span>
-              </div>
-              <div className="font-sans text-2xl sm:text-[28px] font-black tracking-tight text-slate-900">
-                {stats.win_rate.toFixed(1)}%
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span className={stats.win_rate >= 50 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
-                  {stats.win_rate >= 50 ? "Target tercapai" : "Di bawah target"}
-                </span>
-                <span>•</span>
-                <span>{activeTimeframe === "M1" ? "Live session" : "Cumulative period"}</span>
-              </div>
-            </div>
-
-            {/* Card 3: Total P&L */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Net P&L</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  REALTIME
-                </span>
-              </div>
-              <div className={cn("font-sans text-2xl sm:text-[28px] font-black tracking-tight", stats.total_pnl >= 0 ? "text-slate-900" : "text-rose-600")}>
-                {stats.total_pnl >= 0 ? `+$${stats.total_pnl.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : `-$${Math.abs(stats.total_pnl).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span className={stats.total_pnl >= 0 ? "text-emerald-600 font-bold" : "text-rose-600 font-bold"}>
-                  Net PnL
-                </span>
-                <span>Jan - {availableMonths.find((m) => m.value === selectedMonth)?.label ?? selectedMonth} {selectedYear}</span>
-              </div>
-            </div>
-
-            {/* Card 4: Open Positions */}
-            <div className="relative flex flex-col justify-between gap-2 p-4 sm:p-5 rounded-[22px] border border-blue-200/80 bg-gradient-to-br from-white via-sky-50/40 to-blue-50/60 shadow-[0_10px_25px_-10px_rgba(37,99,235,0.08)] hover:shadow-[0_20px_45px_-15px_rgba(37,99,235,0.18)] hover:-translate-y-0.5 transition-all duration-200">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Open Positions</span>
-                <span className="font-mono text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-blue-200/80 text-slate-700 shadow-sm uppercase tracking-wider">
-                  ACTIVE
-                </span>
-              </div>
-              <div className="font-sans text-2xl sm:text-[28px] font-black tracking-tight text-slate-900">
-                {stats.open_positions}
-              </div>
-              <div className="text-xs text-slate-500 font-medium flex items-center gap-1.5 truncate">
-                <span>{stats.open_positions === 0 ? "No active trades" : `${stats.open_positions} active trade${stats.open_positions > 1 ? "s" : ""}`}</span>
-              </div>
-            </div>
-          </section>
+          <TradesStatsGrid
+            stats={stats}
+            totalTradesBadge={totalTradesBadge}
+            totalTradesSubtitle={totalTradesSubtitle}
+            winRateSubtitleSuffix={winRateSubtitleSuffix}
+            totalPnlSubtitle={totalPnlSubtitle}
+          />
 
           {/* Chart Section */}
           <div className="glass-card mb-8">
             <div className="mb-5">
               <ChartToolbar
-                instrumentSlot={<InstrumentSelector align="left" />}
-                title={<span className="text-xl font-semibold inline-flex items-center gap-2"><TrendingUp size={18} aria-hidden="true" /> {symbol} {activeTimeframe} Chart</span>}
+                instrumentSlot={instrumentSlot}
+                title={chartTitle}
                 activeTimeframe={activeTimeframe}
                 onTimeframeChange={changeTimeframe}
                 selectedYear={selectedYear}
                 onYearChange={handleYearChange}
                 selectedMonth={selectedMonth}
                 onMonthChange={handleMonthChange}
-                availableYears={availableYears}
-                availableMonths={availableMonths}
+                availableYears={availableChartYears}
+                availableMonths={AVAILABLE_MONTHS}
                 chartTimezone={chartTimezone}
                 onTimezoneChange={handleTimezoneChange}
                 showStructure={showStructure}
-                onToggleStructure={() => setShowStructure((prev) => !prev)}
+                onToggleStructure={handleToggleStructure}
                 showSessions={showSessions}
-                onToggleSessions={() => setShowSessions((prev) => !prev)}
+                onToggleSessions={handleToggleSessions}
                 showEMA200={showEMA200}
-                onToggleEMA200={() => setShowEMA200((prev) => !prev)}
+                onToggleEMA200={handleToggleEMA200}
                 showTrades={showTrades}
-                onToggleTrades={() => setShowTrades((prev) => !prev)}
+                onToggleTrades={handleToggleTrades}
                 structureLines={structureLines}
                 sessionZonesData={sessionZonesData}
                 backtestTradesData={backtestTradesData}
                 isFullHistoryLoaded={!!fullHistoryLoadedRef.current[activeTimeframe]}
                 dataMode={dataMode}
                 candlesCount={candlesCount}
-                onRefresh={() => loadChartData(true, dataMode as "recent" | "full")}
+                onRefresh={handleRefreshChart}
                 onLoadFullHistory={loadFullHistory}
                 onZoomIn={handleZoomIn}
                 onZoomOut={handleZoomOut}
@@ -2194,512 +1786,37 @@ export default function TradesPage() {
             </div>
           </div>
 
-          {/* Tab Switcher for Bottom Section */}
-          <div className="flex gap-4 mb-4">
-            <button
-              onClick={() => setActiveBottomTab('recent-trades')}
-              className={`px-5 py-3 rounded-xl font-semibold text-sm transition-all flex items-center gap-2 cursor-pointer ${activeBottomTab === 'recent-trades'
-                ? "bg-[var(--neon-blue)] text-white shadow-[0_4px_20px_rgba(59,130,246,0.2)]"
-                : "bg-white/75 text-slate-400 hover:text-slate-800 border border-blue-200"
-                }`}
-            >
-              <Briefcase size={16} aria-hidden="true" /> Recent Trades
-            </button>
-            <button
-              onClick={() => setActiveBottomTab('monthly-summary')}
-              className={`px-5 py-3 rounded-xl font-semibold text-sm transition-all flex items-center gap-2 cursor-pointer ${activeBottomTab === 'monthly-summary'
-                ? "bg-[var(--neon-blue)] text-white shadow-[0_4px_20px_rgba(59,130,246,0.2)]"
-                : "bg-white/75 text-slate-400 hover:text-slate-800 border border-blue-200"
-                }`}
-            >
-              <ClipboardList size={16} aria-hidden="true" /> Monthly Summary
-            </button>
-          </div>
-
-          {activeBottomTab === 'recent-trades' ? (
-            <div className="glass-card">
-              <div className="flex justify-between items-center mb-6">
-                <span className="text-xl font-semibold inline-flex items-center gap-2"><Briefcase size={18} aria-hidden="true" /> Recent Trades</span>
-
-                {/* Filter Tabs */}
-                <div className="flex gap-2">
-                  {["all", "open", "closed", "profit", "loss"].map((filter) => (
-                    <button
-                      key={filter}
-                      onClick={() => filterTrades(filter)}
-                      className={`px-4 py-2 rounded-lg text-sm transition-all capitalize ${activeFilter === filter
-                        ? "bg-[var(--neon-blue)] text-white shadow-[0_4px_15px_rgba(59,130,246,0.2)]"
-                        : "bg-[var(--glass-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                        }`}
-                    >
-                      {filter}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-[rgba(100,116,139,0.2)]">
-                      <th className="text-left py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Trade ID
-                      </th>
-                      <th className="text-left py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Symbol
-                      </th>
-                      <th className="text-left py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Type
-                      </th>
-                      <th className="text-right py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Entry
-                      </th>
-                      <th className="text-right py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Exit
-                      </th>
-                      <th className="text-right py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Lot Size
-                      </th>
-                      <th className="text-right py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        P&L
-                      </th>
-                      <th className="text-center py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Status
-                      </th>
-                      <th className="text-left py-3 px-4 text-xs uppercase tracking-wider text-[var(--text-tertiary)]">
-                        Time
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredTrades.length === 0 ? (
-                      <tr>
-                        <td
-                          colSpan={9}
-                          className="text-center py-16 text-[var(--text-tertiary)]"
-                        >
-                          <div className="flex flex-col items-center justify-center gap-3">
-                            <svg className="w-12 h-12 text-slate-500/80 stroke-[1.5]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
-                            </svg>
-                            <span className="text-sm font-medium text-slate-400">Belum ada riwayat transaksi</span>
-                            <button 
-                              onClick={() => loadChartData(true, 'full')} 
-                              className="mt-2 px-4 py-1.5 bg-[#BFDBFE] hover:bg-slate-700 text-slate-800 text-xs font-semibold rounded-lg border border-blue-300/60 transition-all cursor-pointer"
-                            >
-                              Muat Semua Riwayat
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      filteredTrades.map((trade) => (
-                        <tr
-                          key={trade.trade_id}
-                          className="border-b border-[rgba(100,116,139,0.1)] hover:bg-white/5 transition-all duration-200"
-                        >
-                          <td className="py-3 px-4 mono text-xs">
-                            {trade.trade_id.substring(0, 8)}...
-                          </td>
-                          <td className="py-3 px-4 font-medium">
-                            {trade.symbol}
-                          </td>
-                          <td className="py-3 px-4">
-                            <span
-                              className={`inline-block px-2 py-1 rounded text-xs font-semibold ${trade.type === "BUY"
-                                ? "bg-[rgba(16,185,129,0.2)] text-[var(--neon-emerald)]"
-                                : "bg-[rgba(239,68,68,0.2)] text-[var(--neon-ruby)]"
-                                }`}
-                            >
-                              {trade.type}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-right mono font-light">
-                            {trade.entry_price.toFixed(2)}
-                          </td>
-                          <td className="py-3 px-4 text-right mono font-light">
-                            {trade.exit_price ? trade.exit_price.toFixed(2) : "-"}
-                          </td>
-                          <td className="py-3 px-4 text-right mono font-light">
-                            {trade.lot_size.toFixed(2)}
-                          </td>
-                          <td className="py-3 px-4 text-right mono font-light">
-                            <span
-                              className={`font-medium ${trade.pnl >= 0 ? "positive" : "negative"
-                                }`}
-                            >
-                              {trade.pnl >= 0 ? "+" : ""}${trade.pnl.toFixed(2)}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-center">
-                            <span
-                              className={`inline-block px-2 py-1 rounded text-xs font-semibold ${trade.status === "OPEN"
-                                ? "bg-[rgba(251,191,36,0.2)] text-[var(--neon-amber)]"
-                                : trade.pnl >= 0
-                                  ? "bg-[rgba(16,185,129,0.2)] text-[var(--neon-emerald)]"
-                                  : "bg-[rgba(239,68,68,0.2)] text-[var(--neon-ruby)]"
-                                }`}
-                            >
-                              {trade.status}
-                            </span>
-                          </td>
-                          <td className="py-3 px-4 text-sm text-[var(--text-tertiary)]">
-                            {new Date(trade.open_time).toLocaleString()}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : (
-            <div className="glass-card">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
-                <h2 className="text-xl font-semibold inline-flex items-center gap-2"><ClipboardList size={18} aria-hidden="true" /> Monthly Performance Summary</h2>
-
-                {/* Filter Controls (Year Dropdown & Profit/Loss Tabs mixed with glassmorphism) */}
-                <div className="flex flex-wrap items-center gap-3">
-                  {/* Year Select Dropdown (Custom Glassmorphism) */}
-                  <div className="relative">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-slate-500 font-medium">Tahun:</span>
-                      <button
-                        onClick={() => setIsYearDropdownOpen((prev) => !prev)}
-                        className="flex items-center justify-between gap-2 bg-sky-50 hover:bg-sky-100 border border-sky-300/80 text-sky-950 rounded-lg px-3 py-1.5 text-xs font-bold focus:outline-none transition-all cursor-pointer shadow-sm min-w-[75px]"
-                      >
-                        <span>{monthlySummaryYearFilter}</span>
-                        <ChevronDown size={13} className={`text-sky-600 transition-transform duration-200 ${isYearDropdownOpen ? "rotate-180" : ""}`} />
-                      </button>
-                    </div>
-
-                    {isYearDropdownOpen && (
-                      <>
-                        {/* Invisible backdrop click handler to close dropdown */}
-                        <div
-                          className="fixed inset-0 z-40"
-                          onClick={() => setIsYearDropdownOpen(false)}
-                        />
-                        <div className="absolute right-0 mt-1.5 w-24 bg-white/95 border border-sky-200 rounded-lg shadow-xl backdrop-blur-xl z-50 overflow-hidden py-1 animate-in fade-in slide-in-from-top-1 duration-150">
-                          {availableYears.map((year) => (
-                            <button
-                              key={year}
-                              onClick={() => {
-                                setMonthlySummaryYearFilter(year);
-                                setIsYearDropdownOpen(false);
-                              }}
-                              className={`w-full text-left px-3 py-2 text-xs transition-colors hover:bg-sky-50 hover:text-sky-900 font-semibold cursor-pointer ${monthlySummaryYearFilter === year ? "text-sky-700 bg-sky-100/80" : "text-slate-700"
-                                }`}
-                            >
-                              {year}
-                            </button>
-                          ))}
-                        </div>
-                      </>
-                    )}
-                  </div>
-
-                  {/* Performance Status Tabs */}
-                  <div className="flex bg-sky-100/40 p-1 rounded-lg border border-sky-200/80 backdrop-blur-md shadow-sm gap-1">
-                    {(['all', 'profit', 'loss'] as const).map((perfFilter) => (
-                      <button
-                        key={perfFilter}
-                        onClick={() => setMonthlySummaryPerformanceFilter(perfFilter)}
-                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-all cursor-pointer ${monthlySummaryPerformanceFilter === perfFilter
-                          ? "bg-sky-600 text-white shadow-sm"
-                          : "text-slate-600 hover:text-slate-900 hover:bg-white/80"
-                          }`}
-                      >
-                        {perfFilter === 'all' ? 'Semua' : perfFilter === 'profit' ? 'Profit Only' : 'Loss Only'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-hidden">
-                <table className="w-full border-collapse text-sm">
-                  <thead className="bg-white/60 border-b border-blue-200/70">
-                    <tr>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Month</th>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Trades</th>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Win Rate</th>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Profit</th>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Loss</th>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Net P&L</th>
-                      <th className="px-4 py-3.5 text-left text-xs text-[var(--text-tertiary)] uppercase tracking-wider font-semibold whitespace-nowrap">Return %</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(() => {
-                      const filteredMonthlyPNL = monthlyPNL.filter((month) => {
-                        if (monthlySummaryYearFilter !== "all" && String(month.year) !== monthlySummaryYearFilter) {
-                          return false;
-                        }
-                        const netProfit = month.net_profit ?? 0;
-                        if (monthlySummaryPerformanceFilter === "profit" && netProfit <= 0) {
-                          return false;
-                        }
-                        if (monthlySummaryPerformanceFilter === "loss" && netProfit >= 0) {
-                          return false;
-                        }
-                        return true;
-                      });
-
-                      if (filteredMonthlyPNL.length === 0) {
-                        return (
-                          <tr>
-                            <td colSpan={7} className="px-4 py-12 text-center text-slate-400 italic">
-                              Tidak ada ringkasan bulanan yang cocok dengan kriteria filter.
-                            </td>
-                          </tr>
-                        );
-                      }
-
-                      return filteredMonthlyPNL.map((month, idx) => (
-                        <tr
-                          key={idx}
-                          onClick={() => handleMonthRowClick(month.year, month.month_num, month.month_label || `${month.month} ${month.year}`)}
-                          className="border-b border-[rgba(100,116,139,0.1)] hover:bg-cyan-500/10 cursor-pointer transition-all duration-200"
-                          title="Klik untuk melihat detail transaksi"
-                        >
-                          <td className="px-4 py-3.5 whitespace-nowrap font-medium text-slate-800">{month.month_label || `${month.month ?? 'N/A'}-${month.year ?? ''}`}</td>
-                          <td className="px-4 py-3.5 whitespace-nowrap mono font-light">{month.executed_trades ?? month.trades ?? 0}</td>
-                          <td className={`px-4 py-3.5 whitespace-nowrap font-medium ${
-                            (month.win_rate ?? 0) > 50
-                              ? "text-emerald-600"
-                              : (month.win_rate ?? 0) === 50
-                              ? "text-slate-700"
-                              : "text-rose-600"
-                          }`}>
-                            {(month.win_rate ?? 0).toFixed(1)}%
-                          </td>
-                          <td className="px-4 py-3.5 whitespace-nowrap mono font-light text-emerald-600">{(month.profit ?? 0).toFixed(2)}</td>
-                          <td className="px-4 py-3.5 whitespace-nowrap mono font-light text-rose-600">{(month.loss ?? 0).toFixed(2)}</td>
-                          <td className={`px-4 py-3.5 whitespace-nowrap mono font-medium ${(month.net_profit ?? 0) >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                            {(month.net_profit ?? 0) >= 0 ? "+" : ""}{(month.net_profit ?? 0).toFixed(2)}
-                          </td>
-                          <td className={`px-4 py-3.5 whitespace-nowrap mono font-medium ${((month.net_profit ?? 0) / 1000 * 100) >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
-                            {((month.net_profit ?? 0) / 1000 * 100).toFixed(2)}%
-                          </td>
-                        </tr>
-                      ));
-                    })()}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
+          <TradesBottomPanel
+            activeBottomTab={activeBottomTab}
+            onTabChange={setActiveBottomTab}
+            filteredTrades={filteredTrades}
+            activeFilter={activeFilter}
+            onFilterChange={filterTrades}
+            onLoadAllHistory={handleLoadAllHistory}
+            monthlyPNL={monthlyPNL}
+            availableSummaryYears={availableSummaryYears}
+            monthlySummaryYearFilter={monthlySummaryYearFilter}
+            onMonthlySummaryYearFilterChange={setMonthlySummaryYearFilter}
+            monthlySummaryPerformanceFilter={monthlySummaryPerformanceFilter}
+            onMonthlySummaryPerformanceFilterChange={setMonthlySummaryPerformanceFilter}
+            onMonthRowClick={handleMonthRowClick}
+          />
         </div>
 
-        {/* Progress popup for Load Full History */}
-        {loadProgress.visible && (
-          <div className="fixed inset-0 bg-white/85 backdrop-blur-md flex items-center justify-center z-50 animate-in fade-in duration-300">
-            <div 
-              className="bg-white/92 border border-purple-500/25 rounded-2xl p-6 w-96 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),_0_25px_60px_rgba(0,0,0,0.8),_0_0_45px_rgba(168,85,247,0.18)] transform perspective-1000 rotate-x-6 animate-in zoom-in-90 duration-350 ease-out"
-              style={{ transformStyle: "preserve-3d" }}
-            >
-              <div className="flex flex-col items-center justify-center text-center mb-5">
-                <div className="relative flex items-center justify-center w-12 h-12 mb-3 bg-purple-500/10 rounded-full border border-purple-500/25 shadow-[0_0_15px_rgba(168,85,247,0.2)]">
-                  <Loader2 className="w-6 h-6 text-purple-400 animate-spin" />
-                </div>
-                <div className="text-purple-300 font-semibold text-xs tracking-wider uppercase mb-1">
-                  Loading Full History
-                </div>
-                <div className="text-3xl font-mono font-bold text-white mb-1 shadow-sm">
-                  {loadProgress.percent}%
-                </div>
-                <div className="text-[10px] font-medium text-slate-400 max-w-[240px] truncate mb-0.5">{loadProgress.step}</div>
-                <div className="text-[9px] font-mono text-slate-500">
-                  {loadProgress.total.toLocaleString()} total rows
-                </div>
-              </div>
-              <div className="w-full h-3 bg-white/80 border border-blue-200/60 rounded-full shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)] relative overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-purple-500 via-fuchsia-500 to-cyan-500 rounded-full transition-all duration-150 shadow-[0_0_12px_rgba(168,85,247,0.5)] relative overflow-hidden"
-                  style={{ width: `${loadProgress.percent}%` }}
-                >
-                  {/* cylindrical light reflection gloss overlay */}
-                  <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.15),transparent)]" />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        <TradesProgressModals
+          loadProgress={loadProgress}
+          drawLineProgress={drawLineProgress}
+          variant="light"
+        />
 
-        {/* Progress popup for Drawing Lines */}
-        {drawLineProgress.visible && (
-          <div className="fixed inset-0 bg-white/85 backdrop-blur-md flex items-center justify-center z-50 animate-in fade-in duration-300">
-            <div 
-              className="bg-white/92 border border-cyan-500/25 rounded-2xl p-6 w-96 shadow-[inset_0_1px_0_rgba(255,255,255,0.1),_0_25px_60px_rgba(0,0,0,0.8),_0_0_45px_rgba(6,182,212,0.18)] transform perspective-1000 rotate-x-6 animate-in zoom-in-90 duration-350 ease-out"
-              style={{ transformStyle: "preserve-3d" }}
-            >
-              <div className="flex flex-col items-center justify-center text-center mb-5">
-                <div className="relative flex items-center justify-center w-12 h-12 mb-3 bg-cyan-500/10 rounded-full border border-cyan-500/25 shadow-[0_0_15px_rgba(6,182,212,0.2)]">
-                  <Loader2 className="w-6 h-6 text-cyan-400 animate-spin" />
-                </div>
-                <div className="text-cyan-300 font-semibold text-xs tracking-wider uppercase mb-1">
-                  Drawing Structure Lines
-                </div>
-                <div className="text-3xl font-mono font-bold text-white mb-1 shadow-sm">
-                  {drawLineProgress.percent}%
-                </div>
-                <div className="text-[10px] font-medium text-slate-400 max-w-[240px] truncate">
-                  Drawing line {drawLineProgress.current} of {drawLineProgress.total}
-                </div>
-              </div>
-              <div className="w-full h-3 bg-white/80 border border-blue-200/60 rounded-full shadow-[inset_0_2px_4px_rgba(0,0,0,0.8)] relative overflow-hidden">
-                <div
-                  className="h-full bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500 rounded-full transition-all duration-150 shadow-[0_0_12px_rgba(6,182,212,0.5)] relative overflow-hidden"
-                  style={{ width: `${drawLineProgress.percent}%` }}
-                >
-                  {/* cylindrical light reflection gloss overlay */}
-                  <div className="absolute inset-0 bg-[linear-gradient(rgba(255,255,255,0.15),transparent)]" />
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Monthly Trades Detail Modal */}
-        {isModalOpen && (
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-white/80 backdrop-blur-xl animate-in fade-in duration-300 ease-out">
-            <div className="w-full max-w-[95vw] xl:max-w-[1400px] bg-white/92 border border-blue-200 rounded-3xl shadow-[0_20px_50px_rgba(0,0,0,0.5)] overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in slide-in-from-bottom-12 duration-300 ease-out relative">
-              {/* Premium Gradient Top Accent Line */}
-              <div className="absolute top-0 left-0 w-full h-[3px] bg-gradient-to-r from-cyan-500 via-blue-500 to-indigo-500" />
-
-              {/* Header */}
-              <div className="p-6 pt-7 border-b border-blue-200 flex items-center justify-between bg-white/70">
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 rounded-xl bg-cyan-500/10 text-cyan-300 border border-cyan-500/15">
-                    <CalendarDays className="size-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900 tracking-tight">
-                      Detail Transaksi - {modalTitle}
-                    </h3>
-                    <p className="text-xs text-slate-400">
-                      Daftar transaksi yang ditutup pada bulan ini
-                    </p>
-                  </div>
-                </div>
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-slate-800 hover:bg-[#BFDBFE] transition-all cursor-pointer hover:scale-105 active:scale-95 duration-150"
-                  title="Tutup"
-                >
-                  <X className="size-5" />
-                </button>
-              </div>
-
-              {/* Content Area */}
-              <div className="flex-1 overflow-y-auto p-6 space-y-5">
-                {isLoadingTrades ? (
-                  <div className="py-20 flex flex-col items-center justify-center gap-3 text-slate-400">
-                    <Loader2 className="size-8 text-cyan-500 animate-spin" />
-                    <span className="text-sm">Memuat data transaksi...</span>
-                  </div>
-                ) : selectedMonthTrades.length === 0 ? (
-                  <div className="py-20 text-center text-slate-400 text-sm italic">
-                    Tidak ada transaksi yang tercatat pada bulan ini.
-                  </div>
-                ) : (
-                  <>
-                    {/* Summary Dashboard Cards */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                      <div className="bg-[#F0F6FF]/55 border border-blue-200/70 rounded-xl p-4 flex flex-col">
-                        <span className="text-xs text-slate-400 uppercase tracking-wider mb-1">Total Trades</span>
-                        <span className="text-2xl font-bold text-slate-800 mono">{selectedMonthTrades.length}</span>
-                      </div>
-                      <div className="bg-[#F0F6FF]/55 border border-blue-200/70 rounded-xl p-4 flex flex-col">
-                        <span className="text-xs text-slate-400 uppercase tracking-wider mb-1">Win Rate</span>
-                        <span className="text-2xl font-bold text-cyan-400 mono">
-                          {(() => {
-                            const wins = selectedMonthTrades.filter(t => t.net_profit > 0).length;
-                            return ((wins / selectedMonthTrades.length) * 100).toFixed(1);
-                          })()}%
-                        </span>
-                      </div>
-                      <div className="bg-[#F0F6FF]/55 border border-blue-200/70 rounded-xl p-4 flex flex-col">
-                        <span className="text-xs text-slate-400 uppercase tracking-wider mb-1">Net P&L</span>
-                        <span className={`text-2xl font-semibold mono ${selectedMonthTrades.reduce((sum, t) => sum + t.net_profit, 0) >= 0 ? "text-[var(--neon-emerald)]" : "text-[var(--neon-ruby)]"
-                          }`}>
-                          {selectedMonthTrades.reduce((sum, t) => sum + t.net_profit, 0) >= 0 ? "+" : ""}
-                          ${selectedMonthTrades.reduce((sum, t) => sum + t.net_profit, 0).toFixed(2)}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Trades Detail Table */}
-                    <div className="border border-blue-200/80 rounded-xl overflow-hidden bg-[#F0F6FF]/40">
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-sm text-left">
-                          <thead className="bg-white/75 border-b border-blue-200 text-slate-400 text-xs uppercase font-semibold whitespace-nowrap">
-                            <tr>
-                              <th className="py-3 px-4">Ticket</th>
-                              <th className="py-3 px-4">Type</th>
-                              <th className="py-3 px-4 text-right">Lot</th>
-                              <th className="py-3 px-4 text-right">Entry Price</th>
-                              <th className="py-3 px-4 text-right">Exit Price</th>
-                              <th className="py-3 px-4 text-right">Net Profit</th>
-                              <th className="py-3 px-4">Entry Time</th>
-                              <th className="py-3 px-4">Exit Time</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-blue-200/70 text-slate-800">
-                            {[...selectedMonthTrades]
-                              .sort((a, b) => (a.entry_time || "").localeCompare(b.entry_time || ""))
-                              .map((trade) => {
-                                const isWin = trade.net_profit >= 0;
-                                return (
-                                  <tr
-                                    key={trade.ticket}
-                                    onClick={() => handleTradeClick(trade)}
-                                    className="hover:bg-white/5 transition-all duration-200 cursor-pointer whitespace-nowrap"
-                                    title="Klik untuk melihat transaksi di chart"
-                                  >
-                                    <td className="py-3 px-4 mono font-light text-xs text-slate-400">#{trade.ticket}</td>
-                                    <td className="py-3 px-4">
-                                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold tracking-wider ${trade.type === "BUY"
-                                        ? "bg-emerald-500/10 text-[var(--neon-emerald)] border border-emerald-500/20"
-                                        : "bg-rose-500/10 text-[var(--neon-ruby)] border border-rose-500/20"
-                                        }`}>
-                                        {trade.type}
-                                      </span>
-                                    </td>
-                                    <td className="py-3 px-4 text-right mono font-light">{(getActualLotSize(trade)).toFixed(2)}</td>
-                                    <td className="py-3 px-4 text-right mono font-light">${trade.entry_price.toFixed(2)}</td>
-                                    <td className="py-3 px-4 text-right mono font-light">${trade.exit_price.toFixed(2)}</td>
-                                    <td className={`py-3 px-4 text-right mono font-medium ${isWin ? "text-[var(--neon-emerald)]" : "text-[var(--neon-ruby)]"
-                                      }`}>
-                                      {isWin ? "+" : ""}${trade.net_profit.toFixed(2)}
-                                    </td>
-                                    <td className="py-3 px-4 text-xs text-slate-400">{trade.entry_time}</td>
-                                    <td className="py-3 px-4 text-xs text-slate-400">{trade.exit_time}</td>
-                                  </tr>
-                                );
-                              })}
-                          </tbody>
-                        </table>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Footer */}
-              <div className="p-4 border-t border-blue-200 bg-white/60 flex justify-end">
-                <button
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-5 py-2 rounded-xl bg-[#BFDBFE] hover:bg-slate-700 text-slate-800 text-sm font-semibold transition-all cursor-pointer"
-                >
-                  Tutup
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <MonthlyTradesModal
+          isOpen={isModalOpen}
+          modalTitle={modalTitle}
+          isLoadingTrades={isLoadingTrades}
+          selectedMonthTrades={selectedMonthTrades}
+          onClose={handleCloseModal}
+          onTradeClick={handleTradeClick}
+        />
 
         {/* Footer - Sticky to bottom */}
         <div>

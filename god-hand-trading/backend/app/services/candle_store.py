@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
@@ -121,9 +124,54 @@ def _normalize_row(
     }
 
 
+def _df_to_normalized_rows(df: pd.DataFrame, decimals: int = 2) -> List[Dict[str, Any]]:
+    if df.empty:
+        return []
+    try:
+        times = pd.to_datetime(df["time"]).dt.tz_localize(None).dt.to_pydatetime().tolist()
+    except (TypeError, ValueError):
+        times = []
+        for value in df["time"]:
+            if isinstance(value, pd.Timestamp):
+                value = value.to_pydatetime()
+            if getattr(value, "tzinfo", None) is not None:
+                value = value.replace(tzinfo=None)
+            times.append(value)
+    opens = df["open"].astype("float64").round(decimals).tolist()
+    highs = df["high"].astype("float64").round(decimals).tolist()
+    lows = df["low"].astype("float64").round(decimals).tolist()
+    closes = df["close"].astype("float64").round(decimals).tolist()
+    volumes = df["volume"].fillna(0).astype("int64").tolist()
+    spreads = df["spread"].fillna(4).astype("int64").tolist()
+    ema_series = df["ema200"].astype("float64").round(decimals)
+    ema_valid = ema_series.notna().tolist()
+    ema_vals = ema_series.tolist()
+    emas = [e if ok else None for e, ok in zip(ema_vals, ema_valid)]
+    return [
+        {
+            "time": t,
+            "open": o,
+            "high": h,
+            "low": l,
+            "close": c,
+            "volume": v,
+            "spread": s,
+            "ema200": e,
+        }
+        for t, o, h, l, c, v, s, e in zip(times, opens, highs, lows, closes, volumes, spreads, emas)
+    ]
+
+
+def _is_strictly_sorted(rows: List[Dict[str, Any]]) -> bool:
+    return all(a["time"] < b["time"] for a, b in zip(rows, rows[1:]))
+
+
 def _dedup_and_sort(rows: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    ordered = list(rows)
+    if _is_strictly_sorted(ordered):
+        return ordered
     by_time: Dict[datetime, Dict[str, Any]] = {}
-    for row in rows:
+    for row in ordered:
         by_time[row["time"]] = row
     return [by_time[t] for t in sorted(by_time.keys())]
 
@@ -146,23 +194,36 @@ class CandleStore:
         self._s3_factory = s3_factory
         self._s3: Optional[pafs.S3FileSystem] = None
         self._now_fn = now_fn or datetime.now
+        self._cache_lock = threading.Lock()
+        self._s3_lock = threading.Lock()
+        self._parquet_cache: "OrderedDict[str, Tuple[Tuple[int, int], pd.DataFrame]]" = OrderedDict()
+        self._parquet_cache_max = 128
+        self._month_cache: "OrderedDict[str, Tuple[Tuple[int, int], pd.DataFrame]]" = OrderedDict()
+        self._month_cache_max = 64
+        self._month_rows_cache: "OrderedDict[str, Tuple[Tuple[int, int, int], Tuple[List[Dict[str, Any]], bool]]]" = OrderedDict()
+        self._month_rows_cache_max = 64
 
     @property
     def minio_configured(self) -> bool:
         return bool(self._s3_factory or (self.endpoint and self.access_key and self.secret_key))
 
     def _get_s3(self) -> pafs.S3FileSystem:
-        if self._s3 is None:
-            if self._s3_factory is not None:
-                self._s3 = self._s3_factory()
-            else:
-                self._s3 = pafs.S3FileSystem(
-                    endpoint_override=self.endpoint,
-                    scheme="https" if self.secure else "http",
-                    access_key=self.access_key,
-                    secret_key=self.secret_key,
-                )
-        return self._s3
+        with self._s3_lock:
+            if self._s3 is None:
+                if self._s3_factory is not None:
+                    self._s3 = self._s3_factory()
+                else:
+                    self._s3 = pafs.S3FileSystem(
+                        endpoint_override=self.endpoint,
+                        scheme="https" if self.secure else "http",
+                        access_key=self.access_key,
+                        secret_key=self.secret_key,
+                    )
+            return self._s3
+
+    def _reset_s3(self) -> None:
+        with self._s3_lock:
+            self._s3 = None
 
     def _active_month(self) -> Tuple[int, int]:
         now = self._now_fn()
@@ -188,10 +249,41 @@ class CandleStore:
             info = self._get_s3().get_file_info(path)
             return info.type == pafs.FileType.File
         except Exception as exc:
-            self._s3 = None
+            self._reset_s3()
             raise CandleArchiveError(
                 f"MinIO archive unavailable while checking {path}: {exc}"
             ) from exc
+
+    @staticmethod
+    def _file_version(info: pafs.FileInfo) -> Tuple[int, int]:
+        return (int(getattr(info, "mtime_ns", 0) or 0), int(getattr(info, "size", 0) or 0))
+
+    def _cache_get(
+        self,
+        cache: "OrderedDict[str, Tuple[Any, Any]]",
+        key: str,
+        version: Any,
+    ) -> Any:
+        with self._cache_lock:
+            entry = cache.get(key)
+            if entry is None or entry[0] != version:
+                return None
+            cache.move_to_end(key)
+            return entry[1]
+
+    def _cache_set(
+        self,
+        cache: "OrderedDict[str, Tuple[Any, Any]]",
+        key: str,
+        version: Any,
+        value: Any,
+        max_entries: int,
+    ) -> None:
+        with self._cache_lock:
+            cache[key] = (version, value)
+            cache.move_to_end(key)
+            while len(cache) > max_entries:
+                cache.popitem(last=False)
 
     def _read_minio_month(
         self,
@@ -202,33 +294,70 @@ class CandleStore:
         end_dt_excl: Optional[datetime] = None,
         symbol: str = "XAUUSD",
     ) -> List[Dict[str, Any]]:
+        loaded = self._load_minio_month(timeframe, year, month, start_dt, end_dt_excl, symbol)
+        return loaded[0] if loaded is not None else []
+
+    def _load_minio_month(
+        self,
+        timeframe: str,
+        year: int,
+        month: int,
+        start_dt: Optional[datetime] = None,
+        end_dt_excl: Optional[datetime] = None,
+        symbol: str = "XAUUSD",
+    ) -> Optional[Tuple[List[Dict[str, Any]], bool]]:
         path = archive_object_path(self.bucket, timeframe, year, month, symbol)
-        filters = []
-        if start_dt is not None:
-            filters.append(("time", ">=", pd.Timestamp(start_dt)))
-        if end_dt_excl is not None:
-            filters.append(("time", "<", pd.Timestamp(end_dt_excl)))
+        decimals = symbol_decimals(symbol)
         try:
-            table = pq.read_table(
-                path,
-                filesystem=self._get_s3(),
-                columns=list(CANDLE_COLUMNS),
-                filters=filters or None,
+            s3 = self._get_s3()
+            info = s3.get_file_info(path)
+            if info.type != pafs.FileType.File:
+                with self._cache_lock:
+                    self._month_cache.pop(path, None)
+                    self._month_rows_cache.pop(path, None)
+                return None
+            version = self._file_version(info)
+            full_month = (start_dt is None or start_dt <= datetime(year, month, 1)) and (
+                end_dt_excl is None or end_dt_excl >= next_month_start(year, month)
             )
+            rows_key = (version[0], version[1], decimals)
+            if full_month:
+                cached = self._cache_get(self._month_rows_cache, path, rows_key)
+                if cached is not None:
+                    rows, sorted_ok = cached
+                    return list(rows), sorted_ok
+            df = self._cache_get(self._month_cache, path, version)
+            if df is None:
+                df = pq.read_table(
+                    path,
+                    filesystem=s3,
+                    columns=list(CANDLE_COLUMNS),
+                ).to_pandas()
+                if not df.empty:
+                    df["time"] = pd.to_datetime(df["time"]).dt.tz_localize(None)
+                self._cache_set(self._month_cache, path, version, df, self._month_cache_max)
         except Exception as exc:
-            self._s3 = None
+            self._reset_s3()
             raise CandleArchiveError(
                 f"MinIO archive read failed for {path}: {exc}"
             ) from exc
 
-        df = table.to_pandas()
         if df.empty:
-            return []
-        decimals = symbol_decimals(symbol)
-        return [
-            _normalize_row(*row, decimals=decimals)
-            for row in df[list(CANDLE_COLUMNS)].itertuples(index=False, name=None)
-        ]
+            return [], True
+        if full_month:
+            rows = _df_to_normalized_rows(df, decimals=decimals)
+            sorted_ok = _is_strictly_sorted(rows)
+            self._cache_set(self._month_rows_cache, path, rows_key, (rows, sorted_ok), self._month_rows_cache_max)
+            return list(rows), sorted_ok
+        filtered = df
+        if start_dt is not None:
+            filtered = filtered.loc[filtered["time"] >= pd.Timestamp(start_dt)]
+        if end_dt_excl is not None:
+            filtered = filtered.loc[filtered["time"] < pd.Timestamp(end_dt_excl)]
+        if filtered.empty:
+            return [], True
+        rows = _df_to_normalized_rows(filtered, decimals=decimals)
+        return rows, _is_strictly_sorted(rows)
 
     def _read_neon_range(
         self,
@@ -269,19 +398,62 @@ class CandleStore:
             return []
 
         active_ym = self._active_month()
-        combined: List[Dict[str, Any]] = []
-        neon_spans: List[Tuple[datetime, datetime]] = []
-
+        entries: List[Tuple[bool, int, int, datetime, datetime]] = []
         for y, m in months:
             m_start = max(start_time, datetime(y, m, 1))
             m_end = min(end_time_excl, next_month_start(y, m))
+            use_minio = (norm_sym != "XAUUSD") or ((y, m) < active_ym)
+            entries.append((use_minio, y, m, m_start, m_end))
 
-            if norm_sym != "XAUUSD":
-                if self._archive_exists(tf, y, m, norm_sym):
-                    combined.extend(self._read_minio_month(tf, y, m, m_start, m_end, norm_sym))
-            elif (y, m) < active_ym and self._archive_exists(tf, y, m, norm_sym):
-                combined.extend(self._read_minio_month(tf, y, m, m_start, m_end, norm_sym))
-            else:
+        minio_indices = [i for i, entry in enumerate(entries) if entry[0]]
+        minio_results: Dict[int, Optional[Tuple[List[Dict[str, Any]], bool]]] = {}
+        if len(minio_indices) == 1:
+            i = minio_indices[0]
+            _, y, m, m_start, m_end = entries[i]
+            minio_results[i] = self._load_minio_month(tf, y, m, m_start, m_end, norm_sym)
+        elif len(minio_indices) > 1:
+            workers = min(6, len(minio_indices))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                future_map = {
+                    pool.submit(
+                        self._load_minio_month,
+                        tf,
+                        entries[i][1],
+                        entries[i][2],
+                        entries[i][3],
+                        entries[i][4],
+                        norm_sym,
+                    ): i
+                    for i in minio_indices
+                }
+                for fut, i in future_map.items():
+                    minio_results[i] = fut.result()
+
+        combined: List[Dict[str, Any]] = []
+        neon_spans: List[Tuple[datetime, datetime]] = []
+        already_sorted_unique = True
+        prev_last_time: Optional[datetime] = None
+        for i, (use_minio, _y, _m, m_start, m_end) in enumerate(entries):
+            fallback_to_neon = not use_minio
+            if use_minio:
+                loaded = minio_results.get(i)
+                if loaded is None:
+                    if norm_sym == "XAUUSD":
+                        fallback_to_neon = True
+                    else:
+                        loaded = ([], True)
+                if not fallback_to_neon:
+                    rows, sorted_ok = loaded
+                    if not sorted_ok:
+                        already_sorted_unique = False
+                    if rows:
+                        if prev_last_time is not None and not prev_last_time < rows[0]["time"]:
+                            already_sorted_unique = False
+                        prev_last_time = rows[-1]["time"]
+                    combined.extend(rows)
+
+            if fallback_to_neon:
+                already_sorted_unique = False
                 if neon_spans and neon_spans[-1][1] == m_start:
                     neon_spans[-1] = (neon_spans[-1][0], m_end)
                 else:
@@ -290,6 +462,8 @@ class CandleStore:
         for span_start, span_end in neon_spans:
             combined.extend(self._read_neon_range(tf, span_start, span_end))
 
+        if already_sorted_unique:
+            return combined
         return _dedup_and_sort(combined)
 
     def fetch_latest_candles(
@@ -351,16 +525,18 @@ class CandleStore:
             if len(collected) >= limit:
                 break
             can_read_minio = (norm_sym != "XAUUSD") or ((y, m) < active_ym)
-            if can_read_minio and self._archive_exists(tf, y, m, norm_sym):
+            if can_read_minio:
                 end_excl = (
                     min(next_month_start(y, m), datetime.fromtimestamp(end_time_incl.timestamp() + 1))
                     if end_time_incl is not None
                     else next_month_start(y, m)
                 )
-                month_rows = self._read_minio_month(tf, y, m, datetime(y, m, 1), end_excl, norm_sym)
-                if end_time_incl is not None:
-                    month_rows = [r for r in month_rows if r["time"] <= end_time_incl]
-                collected = _dedup_and_sort(month_rows + collected)
+                loaded = self._load_minio_month(tf, y, m, datetime(y, m, 1), end_excl, norm_sym)
+                if loaded is not None:
+                    month_rows = loaded[0]
+                    if end_time_incl is not None:
+                        month_rows = [r for r in month_rows if r["time"] <= end_time_incl]
+                    collected = _dedup_and_sort(month_rows + collected)
             y, m = prev_month(y, m)
 
         return collected[-limit:]
@@ -390,9 +566,11 @@ class CandleStore:
                 span_start = max(center_time, datetime(y, m, 1))
                 span_end = next_month_start(y, m)
                 if norm_sym != "XAUUSD":
-                    chunk = self._read_minio_month(tf, y, m, span_start, span_end, norm_sym) if self._archive_exists(tf, y, m, norm_sym) else []
-                elif (y, m) < active_ym and self._archive_exists(tf, y, m, norm_sym):
-                    chunk = self._read_minio_month(tf, y, m, span_start, span_end, norm_sym)
+                    loaded = self._load_minio_month(tf, y, m, span_start, span_end, norm_sym)
+                    chunk = loaded[0] if loaded is not None else []
+                elif (y, m) < active_ym:
+                    loaded = self._load_minio_month(tf, y, m, span_start, span_end, norm_sym)
+                    chunk = loaded[0] if loaded is not None else self._read_neon_range(tf, span_start, span_end)
                 else:
                     chunk = self._read_neon_range(tf, span_start, span_end)
                 after_rows.extend(r for r in chunk if r["time"] > center_time)
@@ -488,7 +666,7 @@ class CandleStore:
                     if match:
                         months.add((int(match.group(1)), int(match.group(2))))
             except Exception as exc:
-                self._s3 = None
+                self._reset_s3()
                 raise CandleArchiveError(
                     f"MinIO archive unavailable while listing months for {tf}: {exc}"
                 ) from exc
@@ -559,6 +737,9 @@ class CandleStore:
                     )
                 s3.copy_file(staging_path, final_path)
                 s3.delete_file(staging_path)
+                with self._cache_lock:
+                    self._month_cache.pop(final_path, None)
+                    self._month_rows_cache.pop(final_path, None)
                 logger.info(
                     f"Published MinIO archive revision for {tf} {year}-{month:02d}: "
                     f"{len(merged)} total rows ({len(normalized_incoming)} incoming)"
@@ -567,7 +748,7 @@ class CandleStore:
             except CandleArchiveError:
                 raise
             except Exception as exc:
-                self._s3 = None
+                self._reset_s3()
                 raise CandleArchiveError(
                     f"Failed to update MinIO archive {final_path}: {exc}"
                 ) from exc
@@ -580,10 +761,18 @@ class CandleStore:
             s3 = self._get_s3()
             info = s3.get_file_info(full_path)
             if info.type != pafs.FileType.File:
+                with self._cache_lock:
+                    self._parquet_cache.pop(full_path, None)
                 return pd.DataFrame()
-            return pq.read_table(full_path, filesystem=s3).to_pandas()
+            version = self._file_version(info)
+            cached = self._cache_get(self._parquet_cache, full_path, version)
+            if cached is not None:
+                return cached.copy()
+            df = pq.read_table(full_path, filesystem=s3).to_pandas()
+            self._cache_set(self._parquet_cache, full_path, version, df, self._parquet_cache_max)
+            return df.copy()
         except Exception as exc:
-            self._s3 = None
+            self._reset_s3()
             raise CandleArchiveError(f"MinIO dataset read failed for {full_path}: {exc}") from exc
 
     def fetch_minio_structures(

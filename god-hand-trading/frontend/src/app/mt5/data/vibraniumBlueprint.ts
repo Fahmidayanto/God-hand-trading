@@ -369,7 +369,7 @@ export const ENTRY_FILTERS: FilterSpec[] = [
     param: "EnableSessionFilter",
     defaultValue: "OFF",
     enabled: false,
-    rule: "Menolak entry hanya pada sesi Asia jam 01:00 server. Selain itu selalu diizinkan.",
+    rule: "Menolak entry hanya pada sesi Sydney_Tokyo_Overlap jam 01:00 effective (normalisasi DST). Selain itu selalu diizinkan.",
     rejectReason: "Session Filter",
     lineRef: "IsSessionAllowedForEntry baris 5797",
   },
@@ -383,7 +383,7 @@ export const ENTRY_RULES: RuleCard[] = [
     points: [
       "EnableCHoCHEntry_M15 = true: entry saat CHoCH terkonfirmasi.",
       "EnableBoSEntry_M15 = true: entry saat BoS terkonfirmasi.",
-      "BUY CHoCH butuh syarat tambahan rates_M15[0].close > ema200_M15.",
+      "Semua 4 entry (CHoCH/BoS BUY & SELL) mensyaratkan rates_M15[0].close > ema200_M15 (BUY) atau < ema200_M15 (SELL); BoS dibatasi bosCycle <= MaxBoSCycle_M15.",
       "hasEnteredCHoCHBuy_M15 mencegah entry CHoCH ganda dalam satu siklus.",
       "Entry price = rates_M15[1].close + 3 x _Point (baris 7449).",
       "Order dikirim dengan CTrade.Buy / CTrade.Sell beserta SL dan TP.",
@@ -404,21 +404,6 @@ export const ENTRY_RULES: RuleCard[] = [
     ],
     accent: "ruby",
     lineRef: "RecordRejectedToBacktestTrades baris 400-460",
-  },
-  {
-    id: "entry-size",
-    title: "Perhitungan SL / TP Entry",
-    summary: "SL diletakkan di swing terdekat dengan batas max/min yang diskalakan.",
-    points: [
-      "dynamicSL BUY = preChochLL_M15 bila ada, jika tidak lastAcceptedLL_M15.",
-      "maxSLDistance = DefaultSL_Buy_M15 x ratio x _Point; minSLDistance = MinSL x ratio x _Point.",
-      "Bila jarak ke LL > max: SL = entry - maxSLDistance (Zona 3, dipotong).",
-      "Jika tidak: SL = dynamicSL - SL_Buffer x ratio x _Point, lalu di-clamp antara min dan max (Zona 1/2).",
-      "TP BUY = entry + DefaultTP_Buy_M15 x ratio x _Point (baris 7484).",
-      "Lot dihitung GetScaledLotSize_M15 dengan batas minimum 0.01.",
-    ],
-    accent: "cyan",
-    lineRef: "DetectAndDraw_M15 baris 7452-7486",
   },
 ];
 

@@ -425,7 +425,7 @@ void RecordRejectedToBacktestTrades(string type, double price, string reason)
     g_BacktestTrades[g_TradeCount].is_dst          = IsServerInDST(TimeCurrent());
     g_BacktestTrades[g_TradeCount].status          = "REJECTED";
     g_BacktestTrades[g_TradeCount].reject_reason   = reason;
-    if(reason == "Body Ratio Filter")
+    if(StringFind(reason, "Body Ratio Filter") >= 0)
     {
         g_BacktestTrades[g_TradeCount].body_ratio        = g_LastBodyRatio;
         g_BacktestTrades[g_TradeCount].body_ratio_min    = g_LastBodyRatioMin;
@@ -5636,9 +5636,9 @@ bool IsH4ConfirmedBearish()
 //
 // [UPDATE - Forensic Analysis 2023, Section 12.5.1]:
 // H4 EMA Stretch-Aware Override:
-//   Rule A: Jika |H4 Gap%| > H4_MaxStretch_Pct (1.9%) → enforce strict BR (MinBodyRatio 40%)
+//   Rule A: Jika |H4 Gap%| > H4_MaxStretch_Pct (1.8%) → enforce strict BR (MinBodyRatio 40%)
 //            Candle indecision di area stretched = sinyal mean-reversion, TETAP blokir.
-//   Rule B: Jika H4 Gap 0.5%-1.9% DAN momentum H4 searah trade → MinBR = H4_TrendMinBody (15%)
+//   Rule B: Jika H4 Gap 0.5%-1.8% DAN momentum H4 searah trade → MinBR = H4_TrendMinBody (15%)
 //            Candle doji di zona trending moderat = reaccumulation, IZINKAN entry.
 //   Zone C: Jika |H4 Gap%| < 0.5% (sideways dekat EMA) → gunakan strict BR normal.
 bool IsCandleStrong(MqlRates &rates[], bool isBuyTrade)
@@ -5792,7 +5792,7 @@ bool IsCandleStrong(MqlRates &rates[], bool isBuyTrade)
 }
 
 //+------------------------------------------------------------------+
-//| SESSION FILTER - Bloking Jam Asia Khusus Entry Jam 01:00         |
+//| SESSION FILTER - Bloking Entry Jam 01:00 (Effective DST)         |
 //+------------------------------------------------------------------+
 bool IsSessionAllowedForEntry()
 {
@@ -5800,18 +5800,17 @@ bool IsSessionAllowedForEntry()
     if (!EnableSessionFilter) return true;
 
     string currentSession = GetCurrentSession();
-    MqlDateTime dt;
-    TimeToStruct(TimeCurrent(), dt);
+    int effectiveHour = GetEffectiveHour(TimeCurrent());
     
-    // Jika sesi adalah Asia, evaluasi pembatasan jam 01:00
-    if (currentSession == "Asia" && dt.hour == 1)
+    // Jam 01:00 effective (GMT+2) berada di window Sydney_Tokyo_Overlap (01:00-07:59), bukan Asia (08:00-08:59)
+    if (currentSession == "Sydney_Tokyo_Overlap" && effectiveHour == 1)
     {
         static datetime lastLogTime = 0;
         if (TimeCurrent() - lastLogTime >= 300) // Log tiap 5 menit max untuk hindari spam
         {
-            PrintFormat("%s [SESSION] Sesi %s, jam %02d:00 (%s)", 
+            PrintFormat("%s [SESSION] Sesi %s, jam %02d:00 effective (%s)", 
                         Session_LogOnly ? "📊 [LOG ONLY]" : "❌ [REJECT]",
-                        currentSession, dt.hour,
+                        currentSession, effectiveHour,
                         Session_LogOnly ? "entry TETAP DIIZINKAN - mode log" : "entry ditolak khusus jam ini");
             lastLogTime = TimeCurrent();
         }

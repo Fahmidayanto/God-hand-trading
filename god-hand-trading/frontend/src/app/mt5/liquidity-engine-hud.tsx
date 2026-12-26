@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import { GripVertical, RotateCcw, Shield, Target } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronLeft, Shield, Target, X } from "lucide-react";
 import type { LiquidityTradeSnapshot } from "./liquidity-target-engine.ts";
 
 interface LiquidityEngineHudProps {
@@ -11,150 +11,123 @@ function confidence(value: number | null): string {
 }
 
 export function LiquidityEngineHud({ snapshot }: LiquidityEngineHudProps) {
-  // Drag state with localStorage persistence
-  const [position, setPosition] = useState<{ x: number; y: number }>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("liquidity_engine_hud_pos");
-        if (saved) return JSON.parse(saved);
-      } catch (e) {
-        console.error("Failed to load LiquidityEngineHud position:", e);
-      }
-    }
-    return { x: 0, y: 0 };
-  });
-
-  const [isDragging, setIsDragging] = useState(false);
-  const dragRef = useRef<{ startX: number; startY: number; initialX: number; initialY: number } | null>(null);
-
-  const handleMouseDown = useCallback((e: React.MouseEvent) => {
-    if (e.button !== 0) return;
-    setIsDragging(true);
-    dragRef.current = {
-      startX: e.clientX,
-      startY: e.clientY,
-      initialX: position.x,
-      initialY: position.y,
-    };
-  }, [position]);
+  const [isOpen, setIsOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isDragging) return;
+    if (!isOpen) return;
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!dragRef.current) return;
-      const dx = e.clientX - dragRef.current.startX;
-      const dy = e.clientY - dragRef.current.startY;
-      const newPos = {
-        x: dragRef.current.initialX + dx,
-        y: dragRef.current.initialY + dy,
-      };
-      setPosition(newPos);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
     };
 
-    const handleMouseUp = () => {
-      setIsDragging(false);
-      dragRef.current = null;
-      setPosition((latestPos) => {
-        try {
-          localStorage.setItem("liquidity_engine_hud_pos", JSON.stringify(latestPos));
-        } catch (e) {
-          console.error("Failed to save LiquidityEngineHud position:", e);
-        }
-        return latestPos;
-      });
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
     };
 
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    document.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("mousedown", handlePointerDown);
     return () => {
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
+      document.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("mousedown", handlePointerDown);
     };
-  }, [isDragging]);
-
-  const handleResetPosition = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setPosition({ x: 0, y: 0 });
-    try {
-      localStorage.removeItem("liquidity_engine_hud_pos");
-    } catch (err) {
-      console.error("Failed to clear LiquidityEngineHud position:", err);
-    }
-  };
+  }, [isOpen]);
 
   if (!snapshot) return null;
   const targets = snapshot.initialTargets;
   const hitCount = snapshot.initialTargets.filter((target) => target.status === "HIT").length;
+  const directionDotColor = snapshot.direction === "BUY" ? "bg-emerald-400" : "bg-rose-400";
 
   return (
-    <aside
-      aria-label="Liquidity engine target information"
-      style={{
-        transform: `translate3d(${position.x}px, ${position.y}px, 0)`,
-      }}
-      className={`rounded-lg border border-cyan-900/70 bg-slate-950/90 p-3 text-slate-100 shadow-lg backdrop-blur-xl transition-shadow ${
-        isDragging ? "shadow-[0_0_30px_rgba(34,211,238,0.35)] ring-2 ring-cyan-400/60 cursor-grabbing select-none" : ""
-      }`}
-    >
-      <div
-        onMouseDown={handleMouseDown}
-        onDoubleClick={handleResetPosition}
-        title="Klik & tahan untuk menggeser kartu, Double-click untuk reset posisi"
-        className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2 cursor-grab active:cursor-grabbing select-none hover:bg-slate-900/50 rounded px-1 transition-colors"
+    <div ref={containerRef} className="pointer-events-none absolute inset-y-0 right-0 z-20 w-[350px] overflow-hidden">
+      {/* Docked right-edge trigger tab (positioned below Target Radar tab) */}
+      <button
+        type="button"
+        onClick={() => setIsOpen(true)}
+        aria-expanded={isOpen}
+        aria-controls="liquidity-engine-panel"
+        aria-label="Buka Engine Liquidity"
+        title="Buka Engine Liquidity"
+        className={`pointer-events-auto absolute right-0 top-52 flex flex-col items-center gap-2 rounded-l-xl border border-r-0 border-cyan-900/80 bg-slate-950/92 px-2 py-3 text-slate-200 shadow-[-6px_12px_28px_rgba(2,6,23,0.45)] backdrop-blur-md transition-[transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-400/60 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+          isOpen ? "translate-x-full opacity-0 pointer-events-none" : "translate-x-0 opacity-100"
+        }`}
       >
-        <div className="flex items-center gap-1.5">
-          <GripVertical size={14} className="text-slate-500 shrink-0" aria-hidden="true" />
-          <Target className="size-4 text-cyan-300 shrink-0" aria-hidden="true" />
-          <h3 className="text-xs font-bold">Engine Liquidity</h3>
-        </div>
-        <div className="flex items-center gap-1.5">
-          {(position.x !== 0 || position.y !== 0) && (
+        <Target size={15} className="text-cyan-300 shrink-0" aria-hidden="true" />
+        <span className={`h-1.5 w-1.5 rounded-full ${directionDotColor}`} aria-hidden="true" />
+        <span
+          className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-200 select-none"
+          style={{ writingMode: "vertical-rl" }}
+        >
+          Liquidity
+        </span>
+        <ChevronLeft size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
+      </button>
+
+      {/* Slide-out drawer panel */}
+      <aside
+        id="liquidity-engine-panel"
+        aria-label="Liquidity engine target information"
+        aria-hidden={!isOpen}
+        className={`pointer-events-auto absolute right-0 top-14 w-[330px] overflow-hidden rounded-l-2xl border border-r-0 border-cyan-900/80 bg-slate-950/95 text-slate-100 shadow-[-12px_18px_44px_rgba(2,6,23,0.55)] backdrop-blur-xl transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isOpen ? "translate-x-0 opacity-100" : "translate-x-full opacity-0 pointer-events-none"
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/60 px-3.5 py-2.5">
+          <div className="flex items-center gap-2">
+            <Target className="size-4 text-cyan-300 shrink-0" aria-hidden="true" />
+            <h3 className="text-xs font-black uppercase tracking-[0.12em]">Engine Liquidity</h3>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-md bg-cyan-950 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+              {snapshot.direction}
+            </span>
             <button
               type="button"
-              onClick={handleResetPosition}
-              title="Reset Posisi Kartu"
-              className="p-1 rounded text-slate-500 hover:text-cyan-300 hover:bg-slate-800 transition-colors cursor-pointer"
+              onClick={() => setIsOpen(false)}
+              aria-label="Tutup Engine Liquidity"
+              title="Tutup Engine Liquidity (Esc)"
+              className="rounded-md p-1 text-slate-400 transition-colors hover:bg-slate-800 hover:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer"
             >
-              <RotateCcw size={11} />
+              <X size={14} aria-hidden="true" />
             </button>
-          )}
-          <span className="rounded bg-cyan-950 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
-            {snapshot.direction}
-          </span>
+          </div>
         </div>
-      </div>
 
-      <dl className="mt-3 grid grid-cols-2 gap-2 text-[10px]">
-        <div className="rounded bg-slate-900 px-2 py-1.5">
-          <dt className="text-slate-400">Initial SL</dt>
-          <dd className="mt-0.5 font-mono font-bold text-rose-200">{snapshot.initialStop.toFixed(2)}</dd>
+        <div className="p-3.5">
+          <dl className="grid grid-cols-2 gap-2 text-[10px]">
+            <div className="rounded-lg bg-slate-900 px-2.5 py-1.5">
+              <dt className="text-slate-400">Initial SL</dt>
+              <dd className="mt-0.5 font-mono font-bold text-rose-200">{snapshot.initialStop.toFixed(2)}</dd>
+            </div>
+            <div className="rounded-lg bg-slate-900 px-2.5 py-1.5">
+              <dt className="text-slate-400">Target HIT</dt>
+              <dd className="mt-0.5 font-mono font-bold text-emerald-200">{hitCount} / {snapshot.initialTargets.length}</dd>
+            </div>
+          </dl>
+
+          <ol className="mt-3 max-h-52 divide-y divide-slate-800 overflow-y-auto rounded-lg border border-slate-800" aria-label="Initial liquidity targets">
+            {targets.length === 0 ? (
+              <li className="px-2.5 py-2 text-[11px] text-slate-400">Tidak ada target valid saat entry.</li>
+            ) : targets.map((target) => (
+              <li key={target.id} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[10px]"
+                title={`TARGET_FIRST ${target.targetFirstCount} | SL_FIRST ${target.stopFirstCount} | NEITHER ${target.neitherCount} | AMBIGUOUS ${target.ambiguousCount}`}>
+                <span className="min-w-0 truncate font-semibold text-slate-100">TP{target.ordinal} {target.label}</span>
+                <span className="shrink-0 text-right font-mono text-cyan-200">
+                  {target.price.toFixed(2)} {confidence(target.entryConfidence)} n={target.sampleCount} {target.status}
+                </span>
+              </li>
+            ))}
+          </ol>
+
+          <p className="mt-3 flex gap-1.5 text-[10px] leading-relaxed text-slate-300">
+            <Shield className="mt-0.5 size-3 shrink-0 text-amber-300" aria-hidden="true" />
+            Target bersifat observasional. Garis HIT tidak menutup posisi; keputusan close manual atau protektif tetap berada pada lifecycle replay.
+          </p>
         </div>
-        <div className="rounded bg-slate-900 px-2 py-1.5">
-          <dt className="text-slate-400">Target HIT</dt>
-          <dd className="mt-0.5 font-mono font-bold text-emerald-200">{hitCount} / {snapshot.initialTargets.length}</dd>
-        </div>
-      </dl>
-
-      <ol className="mt-3 max-h-52 divide-y divide-slate-800 overflow-y-auto rounded border border-slate-800" aria-label="Initial liquidity targets">
-        {targets.length === 0 ? (
-          <li className="px-2 py-2 text-[10px] text-slate-400">Tidak ada target valid saat entry.</li>
-        ) : targets.map((target) => (
-          <li key={target.id} className="flex items-center justify-between gap-2 px-2 py-1.5 text-[10px]"
-            title={`TARGET_FIRST ${target.targetFirstCount} | SL_FIRST ${target.stopFirstCount} | NEITHER ${target.neitherCount} | AMBIGUOUS ${target.ambiguousCount}`}>
-            <span className="min-w-0 truncate font-semibold text-slate-200">TP{target.ordinal} {target.label}</span>
-            <span className="shrink-0 text-right font-mono text-cyan-200">
-              {target.price.toFixed(2)} {confidence(target.entryConfidence)} n={target.sampleCount} {target.status}
-            </span>
-          </li>
-        ))}
-      </ol>
-
-      <p className="mt-3 flex gap-1.5 text-[9px] leading-relaxed text-slate-400">
-        <Shield className="mt-0.5 size-3 shrink-0 text-amber-300" aria-hidden="true" />
-        Target bersifat observasional. Garis HIT tidak menutup posisi; keputusan close manual atau protektif tetap berada pada lifecycle replay.
-      </p>
-    </aside>
+      </aside>
+    </div>
   );
 }
 

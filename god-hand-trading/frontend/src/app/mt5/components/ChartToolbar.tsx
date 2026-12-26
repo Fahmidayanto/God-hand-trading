@@ -214,28 +214,33 @@ export default function ChartToolbar({
             className={baseBtn}
             style={activeButtonStyle("blue")}
             data-accent="blue"
+            disabled={availableYears.length === 0}
           >
-            {selectedYear} <ChevronDown size={12} className="ml-0.5 opacity-80" />
+            {selectedYear || "-"} <ChevronDown size={12} className="ml-0.5 opacity-80" />
           </button>
           <div className="hidden group-hover:block absolute top-[calc(100%+6px)] right-0 min-w-[180px] bg-white border border-slate-200/90 rounded-[10px] p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.15)] z-50 before:content-[''] before:absolute before:-top-[6px] before:left-0 before:right-0 before:h-[6px]">
-            {availableYears.map((year, idx) => {
-              const accent = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
-              const active = year === selectedYear;
-              return (
-                <div
-                  key={year}
-                  onClick={() => onYearChange(year)}
-                  className={cn(
-                    "px-2.5 py-2 rounded-md border border-transparent text-xs transition-all cursor-pointer",
-                    active ? "font-semibold" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                  )}
-                  style={active ? activeItemStyle(accent) : undefined}
-                  data-accent={accent}
-                >
-                  {year}
-                </div>
-              );
-            })}
+            {availableYears.length === 0 ? (
+              <div className="px-2.5 py-2 text-xs text-slate-400">Tidak ada data tahun</div>
+            ) : (
+              availableYears.map((year, idx) => {
+                const accent = ACCENT_CYCLE[idx % ACCENT_CYCLE.length];
+                const active = year === selectedYear;
+                return (
+                  <div
+                    key={year}
+                    onClick={() => onYearChange(year)}
+                    className={cn(
+                      "px-2.5 py-2 rounded-md border border-transparent text-xs transition-all cursor-pointer",
+                      active ? "font-semibold" : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    )}
+                    style={active ? activeItemStyle(accent) : undefined}
+                    data-accent={accent}
+                  >
+                    {year}
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
 
