@@ -78,6 +78,7 @@ graphify-out/
 # AI agent / skills / IDE tooling configs (local only)
 .agents/
 .claude/
+.commandcode/
 .gemini/
 .qoder/
 .kiro/skills/
