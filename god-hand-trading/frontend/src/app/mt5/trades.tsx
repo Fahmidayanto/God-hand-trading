@@ -110,6 +110,7 @@ export default function TradesPage() {
   const { symbol, spec } = useMt5Symbol();
   const [searchParams, setSearchParams] = useSearchParams();
   const pendingDeepLinkDateRef = useRef<string | null>(null);
+  const pendingDeepLinkTsRef = useRef<number | null>(null);
   const jumpToDateRef = useRef<((year: string, month: string, day?: string) => Promise<unknown>) | null>(null);
   const priceDecimals = spec.priceDecimals;
   const priceMinMove = spec.priceMinMove;
@@ -983,13 +984,17 @@ export default function TradesPage() {
   // Keep latest jumpToDate in ref so deep-link retry never gets cancelled on re-render
   jumpToDateRef.current = jumpToDate;
 
-  // Handle deep-link from Vibranium Guide: /mt5/trades?date=YYYY-MM-DD
+  // Handle deep-link from Vibranium Guide / Case Finder: /mt5/trades?date=YYYY-MM-DD(&ts=UNIX_SEC)
   useEffect(() => {
     const dateParam = searchParams.get("date");
     if (!dateParam || !/^\d{4}-\d{2}-\d{2}$/.test(dateParam)) return;
+    const tsParam = searchParams.get("ts");
+    const parsedTs = tsParam && /^\d+$/.test(tsParam) ? Number(tsParam) : null;
     pendingDeepLinkDateRef.current = dateParam;
+    pendingDeepLinkTsRef.current = parsedTs && Number.isFinite(parsedTs) ? parsedTs : null;
     const nextParams = new URLSearchParams(searchParams);
     nextParams.delete("date");
+    nextParams.delete("ts");
     setSearchParams(nextParams, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -997,7 +1002,7 @@ export default function TradesPage() {
   useEffect(() => {
     const dateStr = pendingDeepLinkDateRef.current;
     if (!dateStr) return;
-    const [y, m, d] = dateStr.split("-");
+    const [y, m] = dateStr.split("-");
     setSelectedYear(y);
     setSelectedMonth(m);
 
@@ -1011,14 +1016,31 @@ export default function TradesPage() {
         return;
       }
       if (chartRef.current && candlestickSeriesRef.current && jumpToDateRef.current) {
+        const targetTs = pendingDeepLinkTsRef.current;
         pendingDeepLinkDateRef.current = null;
+        pendingDeepLinkTsRef.current = null;
         window.clearInterval(interval);
         const [py, pm, pd] = target.split("-");
-        void jumpToDateRef.current(py, pm, pd);
+        void (async () => {
+          const loadedCandles = await jumpToDateRef.current?.(py, pm, pd);
+          if (targetTs && loadedCandles && loadedCandles.length > 0 && chartRef.current) {
+            const idx = loadedCandles.findIndex((c) => c.time >= targetTs);
+            if (idx >= 0) {
+              requestAnimationFrame(() => {
+                chartRef.current?.timeScale().setVisibleLogicalRange({
+                  from: (idx - 110) as any,
+                  to: (idx + 110) as any,
+                });
+                chartRef.current?.priceScale("right").applyOptions({ autoScale: true });
+              });
+            }
+          }
+        })();
         return;
       }
       if (attempts >= maxAttempts) {
         pendingDeepLinkDateRef.current = null;
+        pendingDeepLinkTsRef.current = null;
         window.clearInterval(interval);
       }
     }, 150);

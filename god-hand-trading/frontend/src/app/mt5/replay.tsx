@@ -323,6 +323,9 @@ export default function ReplayTrades() {
   const [strategyParameterSlide, setStrategyParameterSlide] = useState<0 | 1>(0);
   const [activeStrategyBrain, setActiveStrategyBrain] = useState<1 | 2 | 3>(1);
   const [positionManagementMode, setPositionManagementMode] = useState<ReplayExecutionMode>("original");
+  useEffect(() => {
+    setStrategyParameterSlide(positionManagementMode === "three-brain" ? 1 : 0);
+  }, [positionManagementMode]);
   const [liquidityTargetToggles, setLiquidityTargetToggles] = useState({ ...DEFAULT_LIQUIDITY_TARGET_TOGGLES });
   const [liquidityManualCloses, setLiquidityManualCloses] = useState<Record<string, LiquidityManualClose>>({});
   const [threeBrainConfig, setThreeBrainConfig] = useState(() =>
@@ -2056,8 +2059,8 @@ export default function ReplayTrades() {
 
   // Re-simulate active positions and chart markers whenever strategy parameters change
   useEffect(() => {
-    if (!replayData || replayData.candles.length === 0) return;
-    const activeIdx = currentIndex === 0 ? replayData.candles.length - 1 : Math.max(0, currentIndex - 1);
+    if (!replayData || replayData.candles.length === 0 || currentIndex === 0) return;
+    const activeIdx = Math.max(0, currentIndex - 1);
     const candle = replayData.candles[activeIdx];
     if (!candle) return;
 
@@ -4280,6 +4283,8 @@ export default function ReplayTrades() {
             updatePlannerRiskAmount={updatePlannerRiskAmount}
             snapPlannerStructure={snapPlannerStructure}
             togglePlannerType={togglePlannerType}
+            positionManagementMode={positionManagementMode}
+            setPositionManagementMode={setPositionManagementMode}
           />
 
           <div

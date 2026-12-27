@@ -220,7 +220,7 @@ export const StrategySettingsPanel = memo(function StrategySettingsPanel({
               type="button"
               onClick={() => setIsStrategyPanelOpen((open) => !open)}
               aria-expanded={isStrategyPanelOpen}
-              className="flex w-full cursor-pointer items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+              className="flex w-full cursor-pointer select-none caret-transparent items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
             >
               <span className="flex items-center gap-2.5 text-sm font-bold text-slate-900">
                 <span className="flex h-7 w-7 items-center justify-center rounded-md border border-cyan-500/25 bg-cyan-500/10 text-cyan-400">
@@ -228,10 +228,13 @@ export const StrategySettingsPanel = memo(function StrategySettingsPanel({
                 </span>
                 Strategy Settings &amp; Parameters
               </span>
-              <span className="flex items-center gap-1.5 rounded border border-blue-200 bg-[#F0F6FF]/60 px-2 py-1 text-[10px] font-semibold text-slate-500">
-                {isStrategyPanelOpen ? "Tutup Panel" : "Buka Panel"}
+              <span
+                aria-label={isStrategyPanelOpen ? "Tutup Panel" : "Buka Panel"}
+                title={isStrategyPanelOpen ? "Tutup Panel" : "Buka Panel"}
+                className="flex h-6 w-6 items-center justify-center rounded border border-blue-200 bg-[#F0F6FF]/60 text-slate-500"
+              >
                 <ChevronDown
-                  className={cn("h-3 w-3 transition-transform duration-200", isStrategyPanelOpen && "rotate-180")}
+                  className={cn("h-3.5 w-3.5 transition-transform duration-200", isStrategyPanelOpen && "rotate-180")}
                   aria-hidden="true"
                 />
               </span>
@@ -385,46 +388,41 @@ export const StrategySettingsPanel = memo(function StrategySettingsPanel({
                 )}
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-200 bg-[#F0F6FF]/70 p-2">
                   <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setStrategyParameterSlide(0)}
-                      disabled={strategyParameterSlide === 0}
-                      aria-label="Buka slide parameter sebelumnya"
-                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-blue-200 bg-white text-slate-700 transition hover:border-cyan-400 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setStrategyParameterSlide(1)}
-                      disabled={strategyParameterSlide === 1}
-                      aria-label="Buka slide parameter berikutnya"
-                      className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md border border-blue-200 bg-white text-slate-700 transition hover:border-cyan-400 hover:text-cyan-700 disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <span className="font-mono text-[10px] font-bold text-slate-500">
-                      {strategyParameterSlide + 1} / 2
+                    <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                      {positionManagementMode === "three-brain"
+                        ? "Setup Aktif: Three-Brain"
+                        : "Setup Aktif: Parameter Asli"}
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      (mengikuti mode aktif)
                     </span>
                   </div>
                   <div className="flex rounded-md border border-blue-200 bg-white p-1" role="tablist" aria-label="Slide strategy parameters">
-                    {(["Parameter Asli", "Three-Brain"] as const).map((label, index) => (
-                      <button
-                        key={label}
-                        type="button"
-                        role="tab"
-                        aria-selected={strategyParameterSlide === index}
-                        onClick={() => setStrategyParameterSlide(index as 0 | 1)}
-                        className={cn(
-                          "cursor-pointer rounded px-3 py-1.5 text-[10px] font-bold transition",
-                          strategyParameterSlide === index
-                            ? "bg-blue-600 text-white shadow-sm"
-                            : "text-slate-500 hover:bg-blue-50 hover:text-blue-700"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                    {(["Parameter Asli", "Three-Brain"] as const).map((label, index) => {
+                      const expectedSlide = positionManagementMode === "three-brain" ? 1 : 0;
+                      const isLockedOut = index !== expectedSlide;
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          role="tab"
+                          aria-selected={strategyParameterSlide === index}
+                          disabled={isLockedOut}
+                          onClick={() => {
+                            if (!isLockedOut) setStrategyParameterSlide(index as 0 | 1);
+                          }}
+                          title={isLockedOut ? "Ganti Position Management Mode untuk membuka setup ini" : label}
+                          className={cn(
+                            "rounded px-3 py-1.5 text-[10px] font-bold transition",
+                            strategyParameterSlide === index
+                              ? "bg-blue-600 text-white shadow-sm cursor-default"
+                              : "cursor-not-allowed text-slate-400 opacity-45"
+                          )}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 

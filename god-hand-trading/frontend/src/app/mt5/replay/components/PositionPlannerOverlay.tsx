@@ -10,9 +10,10 @@ import {
   type SetStateAction,
 } from "react";
 import {
-  ChevronLeft,
+  ChevronRight,
   Clock3,
   GripVertical,
+  Layers,
   MapPin,
   Maximize2,
   Minimize2,
@@ -71,6 +72,8 @@ export interface PositionPlannerOverlayProps {
   updatePlannerRiskAmount: (riskUsd: number) => void;
   snapPlannerStructure: () => void;
   togglePlannerType: () => void;
+  positionManagementMode: "original" | "three-brain" | "liquidity";
+  setPositionManagementMode: Dispatch<SetStateAction<"original" | "three-brain" | "liquidity">>;
 }
 
 export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
@@ -110,20 +113,27 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
   updatePlannerRiskAmount,
   snapPlannerStructure,
   togglePlannerType,
+  positionManagementMode,
+  setPositionManagementMode,
 }: PositionPlannerOverlayProps) {
   const [isToolbarOpen, setIsToolbarOpen] = useState(false);
+  const [isModeOpen, setIsModeOpen] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!isToolbarOpen) return;
+    if (!isToolbarOpen && !isModeOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsToolbarOpen(false);
+      if (e.key === "Escape") {
+        setIsToolbarOpen(false);
+        setIsModeOpen(false);
+      }
     };
 
     const handlePointerDown = (e: globalThis.MouseEvent) => {
       if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
         setIsToolbarOpen(false);
+        setIsModeOpen(false);
       }
     };
 
@@ -133,7 +143,14 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
       document.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("mousedown", handlePointerDown);
     };
-  }, [isToolbarOpen]);
+  }, [isToolbarOpen, isModeOpen]);
+
+  const activeModeMeta =
+    positionManagementMode === "three-brain"
+      ? { label: "3-Brain", dot: "bg-violet-500", ring: "ring-violet-400/70" }
+      : positionManagementMode === "liquidity"
+        ? { label: "Liquidity", dot: "bg-cyan-500", ring: "ring-cyan-400/70" }
+        : { label: "Original", dot: "bg-slate-800", ring: "ring-slate-500/70" };
 
   const activeToolDot =
     plannerTool === "long"
@@ -146,25 +163,29 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
 
   return (
     <>
-          {/* Right-edge docked Long / Short / Jump Bar / RR toolbar */}
+          {/* Left-edge docked Long / Short / Jump Bar / RR toolbar */}
           <div
             ref={toolbarRef}
             className={cn(
-              "pointer-events-none absolute inset-y-0 right-0 z-20",
-              isToolbarOpen ? "w-max max-w-[calc(100%-8px)] overflow-visible" : "w-[60px] overflow-hidden"
+              "pointer-events-none absolute inset-y-0 left-0 z-20",
+              isToolbarOpen || isModeOpen ? "w-max max-w-[calc(100%-8px)] overflow-visible" : "w-[110px] overflow-visible"
             )}
           >
-            {/* Docked trigger tab (below Target Radar & Liquidity tabs) */}
+            {/* Docked trigger tab (below Target Radar tab) */}
             <button
               type="button"
-              onClick={() => setIsToolbarOpen(true)}
+              onClick={() => {
+                setIsModeOpen(false);
+                setIsToolbarOpen(true);
+              }}
               aria-expanded={isToolbarOpen}
               aria-controls="replay-tools-panel"
               aria-label="Buka Position Tools"
               title="Buka Long / Short / Jump Bar / RR"
+              style={{ top: "var(--radar-next-top, 64px)" }}
               className={cn(
-                "pointer-events-auto absolute right-0 top-[340px] flex flex-col items-center gap-2 rounded-l-xl border border-r-0 border-blue-300/80 bg-white/95 px-2 py-3 text-slate-700 shadow-[-6px_12px_28px_rgba(15,23,42,0.16)] backdrop-blur-md transition-[transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-500/60 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer",
-                isToolbarOpen ? "translate-x-full opacity-0 pointer-events-none" : "translate-x-0 opacity-100"
+                "pointer-events-auto absolute left-0 flex flex-col items-center gap-2 rounded-r-xl border border-l-0 border-blue-300/80 bg-white/95 px-2 py-3 text-slate-700 shadow-[6px_12px_28px_rgba(15,23,42,0.16)] backdrop-blur-md transition-[top,transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-500/60 hover:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer",
+                isToolbarOpen ? "-translate-x-full opacity-0 pointer-events-none" : "translate-x-0 opacity-100"
               )}
             >
               <SlidersHorizontal size={15} className="text-cyan-600 shrink-0" aria-hidden="true" />
@@ -175,17 +196,115 @@ export const PositionPlannerOverlay = memo(function PositionPlannerOverlay({
               >
                 Tools
               </span>
-              <ChevronLeft size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
+              <ChevronRight size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
             </button>
+
+            {/* Quick Mode trigger + 3-branch radial bubbles beside Tools tab */}
+            <div
+              style={{ top: "calc(var(--radar-next-top, 64px) + 34px)" }}
+              className={cn(
+                "pointer-events-none absolute left-[46px] flex items-center transition-[top,opacity,transform] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                isToolbarOpen ? "opacity-0 -translate-x-4 pointer-events-none" : "opacity-100 translate-x-0"
+              )}
+            >
+              <div className="relative flex items-center">
+                <button
+                  type="button"
+                  onClick={() => setIsModeOpen((open) => !open)}
+                  aria-expanded={isModeOpen}
+                  aria-label={`Mode saat ini: ${activeModeMeta.label}. Klik untuk pilih mode`}
+                  title={`Mode: ${activeModeMeta.label}`}
+                  className={cn(
+                    "pointer-events-auto flex items-center gap-1.5 rounded-full border border-blue-300/80 bg-white/95 px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-700 shadow-[6px_12px_28px_rgba(15,23,42,0.16)] backdrop-blur-md transition-all hover:border-cyan-500/60 hover:bg-white cursor-pointer",
+                    isModeOpen && `ring-2 ${activeModeMeta.ring}`
+                  )}
+                >
+                  <Layers size={13} className="text-slate-700 shrink-0" aria-hidden="true" />
+                  <span className={cn("h-2 w-2 rounded-full shrink-0", activeModeMeta.dot)} aria-hidden="true" />
+                  <span>Mode</span>
+                </button>
+
+                {/* 3-branch connector lines */}
+                <svg
+                  width="64"
+                  height="112"
+                  viewBox="0 0 64 112"
+                  aria-hidden="true"
+                  className={cn(
+                    "pointer-events-none absolute left-full -top-[39px] transition-opacity duration-200",
+                    isModeOpen ? "opacity-100" : "opacity-0"
+                  )}
+                >
+                  <path d="M 0 56 C 24 56, 20 14, 52 14" fill="none" stroke="rgb(100 116 139 / 0.55)" strokeWidth="1.5" />
+                  <path d="M 0 56 L 56 56" fill="none" stroke="rgb(100 116 139 / 0.55)" strokeWidth="1.5" />
+                  <path d="M 0 56 C 24 56, 20 98, 52 98" fill="none" stroke="rgb(100 116 139 / 0.55)" strokeWidth="1.5" />
+                </svg>
+
+                {/* 3 Mode Bubbles */}
+                {[
+                  {
+                    id: "original" as const,
+                    label: "Original",
+                    posClass: "-top-[38px] left-[calc(100%+48px)]",
+                    activeClass: "bg-slate-900 text-white border-slate-900 shadow-slate-900/35",
+                    idleClass: "bg-white/95 text-slate-700 border-slate-300 hover:bg-slate-100",
+                    dot: "bg-slate-400",
+                  },
+                  {
+                    id: "three-brain" as const,
+                    label: "Three-Brain",
+                    posClass: "top-[2px] left-[calc(100%+56px)]",
+                    activeClass: "bg-violet-600 text-white border-violet-600 shadow-violet-600/35",
+                    idleClass: "bg-white/95 text-violet-700 border-violet-300 hover:bg-violet-50",
+                    dot: "bg-violet-500",
+                  },
+                  {
+                    id: "liquidity" as const,
+                    label: "Liquidity",
+                    posClass: "top-[42px] left-[calc(100%+48px)]",
+                    activeClass: "bg-cyan-600 text-white border-cyan-600 shadow-cyan-600/35",
+                    idleClass: "bg-white/95 text-cyan-700 border-cyan-300 hover:bg-cyan-50",
+                    dot: "bg-cyan-500",
+                  },
+                ].map((m) => {
+                  const isActive = positionManagementMode === m.id;
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setPositionManagementMode(m.id);
+                        setIsModeOpen(false);
+                      }}
+                      className={cn(
+                        "absolute flex items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[11px] font-bold shadow-lg backdrop-blur-md transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer",
+                        m.posClass,
+                        isActive ? m.activeClass : m.idleClass,
+                        isModeOpen
+                          ? "pointer-events-auto scale-100 opacity-100"
+                          : "pointer-events-none scale-75 -translate-x-4 opacity-0"
+                      )}
+                    >
+                      <span
+                        className={cn("h-2 w-2 rounded-full shrink-0", isActive ? "bg-white" : m.dot)}
+                        aria-hidden="true"
+                      />
+                      <span>{m.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             {/* Slide-out toolbar pill */}
             <div
               id="replay-tools-panel"
               aria-label="Position planner toolbar"
               aria-hidden={!isToolbarOpen}
+              style={{ top: "var(--radar-next-top, 64px)" }}
               className={cn(
-                "pointer-events-auto absolute right-0 top-[340px] flex items-center gap-1.5 rounded-l-xl border border-r-0 border-blue-300/75 bg-white/95 px-2.5 py-1.5 backdrop-blur-xl shadow-[-10px_14px_36px_rgba(15,23,42,0.2)] select-none transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                isToolbarOpen ? "translate-x-0 opacity-100" : "translate-x-full opacity-0 pointer-events-none"
+                "pointer-events-auto absolute left-0 flex items-center gap-1.5 rounded-r-xl border border-l-0 border-blue-300/75 bg-white/95 px-2.5 py-1.5 backdrop-blur-xl shadow-[10px_14px_36px_rgba(15,23,42,0.2)] select-none transition-[top,transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                isToolbarOpen ? "translate-x-0 opacity-100" : "-translate-x-full opacity-0 pointer-events-none"
               )}
             >
               {/* Long Tool Button */}

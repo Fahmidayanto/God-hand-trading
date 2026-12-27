@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Radar, Shield, Target, X } from "lucide-react";
+import { ChevronRight, Radar, Shield, Target, X } from "lucide-react";
 
 import type { ProbabilityEngineSnapshot } from "./probability-engine";
 
 export function TargetRadarHud({ snapshot }: { snapshot: ProbabilityEngineSnapshot }) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const tabRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
 
   const bullish = snapshot.bias.direction === "BULLISH";
   const bearish = snapshot.bias.direction === "BEARISH";
@@ -19,32 +21,54 @@ export function TargetRadarHud({ snapshot }: { snapshot: ProbabilityEngineSnapsh
       if (e.key === "Escape") setIsOpen(false);
     };
 
-    const handlePointerDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-
     document.addEventListener("keydown", handleKeyDown);
-    document.addEventListener("mousedown", handlePointerDown);
     return () => {
       document.removeEventListener("keydown", handleKeyDown);
-      document.removeEventListener("mousedown", handlePointerDown);
     };
   }, [isOpen]);
 
+  // Publish bottom edge of active left-side element (tab or open panel) so Tools docks adaptively right below it.
+  useEffect(() => {
+    const parent = containerRef.current?.parentElement;
+    if (!parent) return;
+
+    const updateOffset = () => {
+      const activeEl = isOpen ? panelRef.current : tabRef.current;
+      if (!activeEl) return;
+      const nextTop = Math.round(activeEl.offsetTop + activeEl.offsetHeight + 12);
+      parent.style.setProperty("--radar-next-top", `${nextTop}px`);
+    };
+
+    updateOffset();
+    const ro = new ResizeObserver(updateOffset);
+    if (tabRef.current) ro.observe(tabRef.current);
+    if (panelRef.current) ro.observe(panelRef.current);
+
+    return () => {
+      ro.disconnect();
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    const parent = containerRef.current?.parentElement;
+    return () => {
+      parent?.style.removeProperty("--radar-next-top");
+    };
+  }, []);
+
   return (
-    <div ref={containerRef} className="pointer-events-none absolute inset-y-0 right-0 z-20 w-[340px] overflow-hidden">
-      {/* Docked right-edge trigger tab */}
+    <div ref={containerRef} className="pointer-events-none absolute inset-y-0 left-0 z-30 w-[340px] overflow-hidden">
+      {/* Docked left-edge trigger tab */}
       <button
+        ref={tabRef}
         type="button"
         onClick={() => setIsOpen(true)}
         aria-expanded={isOpen}
         aria-controls="target-radar-panel"
         aria-label="Buka Target Radar"
         title="Buka Target Radar"
-        className={`pointer-events-auto absolute right-0 top-20 flex flex-col items-center gap-2 rounded-l-xl border border-r-0 border-slate-700/80 bg-slate-950/92 px-2 py-3 text-slate-200 shadow-[-6px_12px_28px_rgba(2,6,23,0.45)] backdrop-blur-md transition-[transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-400/60 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
-          isOpen ? "translate-x-full opacity-0 pointer-events-none" : "translate-x-0 opacity-100"
+        className={`pointer-events-auto absolute left-0 top-[64px] flex flex-col items-center gap-2 rounded-r-xl border border-l-0 border-slate-700/80 bg-slate-950/92 px-2 py-3 text-slate-200 shadow-[6px_12px_28px_rgba(2,6,23,0.45)] backdrop-blur-md transition-[transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-400/60 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+          isOpen ? "-translate-x-full opacity-0 pointer-events-none" : "translate-x-0 opacity-100"
         }`}
       >
         <Radar size={15} className="text-cyan-300 shrink-0" aria-hidden="true" />
@@ -55,16 +79,17 @@ export function TargetRadarHud({ snapshot }: { snapshot: ProbabilityEngineSnapsh
         >
           Radar
         </span>
-        <ChevronLeft size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
+        <ChevronRight size={12} className="text-slate-400 shrink-0" aria-hidden="true" />
       </button>
 
       {/* Slide-out drawer panel */}
       <aside
+        ref={panelRef}
         id="target-radar-panel"
         aria-label="Probability Engine Target Radar"
         aria-hidden={!isOpen}
-        className={`pointer-events-auto absolute right-0 top-14 w-[300px] overflow-hidden rounded-l-2xl border border-r-0 border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-[-12px_18px_44px_rgba(2,6,23,0.55)] backdrop-blur-xl transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-          isOpen ? "translate-x-0 opacity-100" : "translate-x-full opacity-0 pointer-events-none"
+        className={`pointer-events-auto absolute left-0 top-14 w-[300px] overflow-hidden rounded-r-2xl border border-l-0 border-slate-700/80 bg-slate-950/95 text-slate-100 shadow-[12px_18px_44px_rgba(2,6,23,0.55)] backdrop-blur-xl transition-[transform,opacity] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isOpen ? "translate-x-0 opacity-100" : "-translate-x-full opacity-0 pointer-events-none"
         }`}
       >
         <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/60 px-3.5 py-2.5">

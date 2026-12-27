@@ -7,6 +7,7 @@
 Backtest_result/
 catboost_info/
 Other/Backtest_rongsokan/
+Other/Backtest_result_all/
 build/
 **/build/
 

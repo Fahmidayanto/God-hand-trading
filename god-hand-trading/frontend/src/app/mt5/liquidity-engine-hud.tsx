@@ -50,7 +50,7 @@ export function LiquidityEngineHud({ snapshot }: LiquidityEngineHudProps) {
         aria-controls="liquidity-engine-panel"
         aria-label="Buka Engine Liquidity"
         title="Buka Engine Liquidity"
-        className={`pointer-events-auto absolute right-0 top-52 flex flex-col items-center gap-2 rounded-l-xl border border-r-0 border-cyan-900/80 bg-slate-950/92 px-2 py-3 text-slate-200 shadow-[-6px_12px_28px_rgba(2,6,23,0.45)] backdrop-blur-md transition-[transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-400/60 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
+        className={`pointer-events-auto absolute right-0 top-[216px] flex flex-col items-center gap-2 rounded-l-xl border border-r-0 border-cyan-900/80 bg-slate-950/92 px-2 py-3 text-slate-200 shadow-[-6px_12px_28px_rgba(2,6,23,0.45)] backdrop-blur-md transition-[transform,opacity,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-cyan-400/60 hover:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400 cursor-pointer ${
           isOpen ? "translate-x-full opacity-0 pointer-events-none" : "translate-x-0 opacity-100"
         }`}
       >

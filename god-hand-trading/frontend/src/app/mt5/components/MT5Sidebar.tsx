@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation } from "react-router";
-import { ChevronLeft, ChevronRight, Zap, Home, BarChart3, BatteryCharging, TrendingUp, Bot, Settings, Database, Clapperboard, Film, Ghost, Bell, User, BookOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, Zap, Home, BarChart3, BatteryCharging, TrendingUp, Bot, Settings, Database, Clapperboard, Film, Ghost, Bell, User, BookOpen, Search } from "lucide-react";
 import { useMt5Symbol } from "../useMt5Symbol";
 
 export default function MT5Sidebar() {
@@ -40,6 +40,7 @@ export default function MT5Sidebar() {
     { path: "/mt5/replay", label: "Replay Trades", icon: Clapperboard },
     { path: "/mt5/replay-original", label: "Replay Original", icon: Film },
     { path: "/mt5/simulation", label: "Ghost Engine", icon: Ghost },
+    { path: "/mt5/case-finder", label: "Case Finder", icon: Search },
     { path: "/mt5/strategy-guide", label: "Vibranium Guide", icon: BookOpen },
   ];
 

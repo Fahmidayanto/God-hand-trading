@@ -137,12 +137,7 @@ pub fn simulate_three_brain_trade_outcome(
 ) -> TrailingSimResult {
     let baseline =
         simulate_trailing_sltp_original(trade, candles, current_candle_time, structures, params);
-    let Some(base_exit_time) = baseline.exit_time_simulated else {
-        return baseline;
-    };
-    if !baseline.is_closed_simulated {
-        return baseline;
-    }
+    let limit_time = baseline.exit_time_simulated.unwrap_or(current_candle_time);
 
     let entry_price = trade.entry_price.unwrap_or(0.0);
     let entry_time = trade.entry_time.unwrap_or(0);
@@ -173,7 +168,11 @@ pub fn simulate_three_brain_trade_outcome(
 
     for idx in start_idx..candles.len() {
         let candle = &candles[idx];
-        if candle.time >= base_exit_time {
+        if if baseline.is_closed_simulated {
+            candle.time >= limit_time
+        } else {
+            candle.time > limit_time
+        } {
             break;
         }
 
@@ -226,11 +225,12 @@ pub fn simulate_three_brain_trade_outcome(
         } else {
             0.0
         };
-        let protected = (if is_buy {
-            candle.high - entry_price
-        } else {
-            entry_price - candle.low
-        }) >= be_trigger;
+        let protected = params.enable_breakeven
+            && (if is_buy {
+                candle.high - entry_price
+            } else {
+                entry_price - candle.low
+            }) >= be_trigger;
 
         let is_weak = cont.score < config.weak_score_threshold;
         let reversal_evidence =
@@ -299,12 +299,93 @@ pub fn simulate_three_brain_trade_outcome(
         }
     }
 
+    if !baseline.is_closed_simulated
+        && (adaptive_stop - baseline.initial_sl).abs() > f64::EPSILON
+    {
+        let tighter_sl = if is_buy {
+            baseline.sl.max(adaptive_stop)
+        } else {
+            baseline.sl.min(adaptive_stop)
+        };
+        if (tighter_sl - baseline.sl).abs() > f64::EPSILON {
+            let mut sl_hist = baseline.sl_history.clone();
+            if sl_hist
+                .last()
+                .is_some_and(|last| (tighter_sl - last).abs() >= 0.01)
+            {
+                sl_hist.push(tighter_sl);
+            }
+            return TrailingSimResult {
+                sl: tighter_sl,
+                sl_history: sl_hist,
+                ..baseline
+            };
+        }
+    }
+
     baseline
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn evaluates_full_exit_while_baseline_still_open() {
+        let base_t = 1_700_000_000i64;
+        let trade = ReplayTrade {
+            ticket: 1,
+            trade_type: "BUY".to_string(),
+            entry_time: Some(base_t),
+            exit_time: None,
+            entry_price: Some(2000.0),
+            exit_price: None,
+            sl: Some(1970.0),
+            tp: Some(2100.0),
+            lot_size: Some(0.10),
+            spread_cost: None,
+            commission: None,
+            swap: None,
+            net_profit: None,
+            session: "NY".to_string(),
+            reject_reason: None,
+            status: None,
+        };
+        // Strong rally first (protected + floating >= min exit), then sharp reversal candles
+        let candles = vec![
+            ReplayCandle { time: base_t, open: 2000.0, high: 2025.0, low: 1999.0, close: 2020.0, volume: Some(100.0), ema200: Some(1990.0), spread: Some(2.0) },
+            ReplayCandle { time: base_t + 900, open: 2020.0, high: 2030.0, low: 2018.0, close: 2028.0, volume: Some(120.0), ema200: Some(1990.0), spread: Some(2.0) },
+            ReplayCandle { time: base_t + 1800, open: 2028.0, high: 2029.0, low: 2012.0, close: 2014.0, volume: Some(200.0), ema200: Some(1990.0), spread: Some(2.0) },
+            ReplayCandle { time: base_t + 2700, open: 2014.0, high: 2016.0, low: 2008.0, close: 2010.0, volume: Some(220.0), ema200: Some(1990.0), spread: Some(2.0) },
+            ReplayCandle { time: base_t + 3600, open: 2010.0, high: 2012.0, low: 2005.0, close: 2007.0, volume: Some(250.0), ema200: Some(1990.0), spread: Some(2.0) },
+        ];
+        let mut params = StrategyParams::default();
+        params.use_price_ratio_scaling = false;
+        params.lot_override = 0.20;
+        params.initial_tp_dist = 100.0;
+        params.trailing_distance = 50.0;
+        params.max_sl_dist = 50.0;
+        params.breakeven_trigger = 10.0;
+        params.enable_breakeven = true;
+        params.force_24h_close = false;
+
+        let mut cfg = ThreeBrainConfig::default();
+        cfg.weak_score_threshold = 100; // force adverse evaluation on every bar
+        cfg.adverse_confirmation_candles = 2;
+        cfg.require_adverse_structure = false;
+        cfg.minimum_exit_net_profit = 50.0;
+
+        let last_t = base_t + 3600;
+        let baseline = simulate_trailing_sltp_original(&trade, &candles, last_t, &[], &params);
+        assert!(!baseline.is_closed_simulated, "baseline should still be open");
+
+        let tb = simulate_three_brain_trade_outcome(&trade, &candles, &[], &params, last_t, &cfg);
+        assert!(tb.is_closed_simulated, "three-brain must exit while baseline is still open");
+        assert!(matches!(
+            tb.close_reason.as_deref(),
+            Some("THREE_BRAIN_EXIT") | Some("THREE_BRAIN_LOCK_EXIT")
+        ));
+    }
 
     #[test]
     fn action_decision_matches_ts() {

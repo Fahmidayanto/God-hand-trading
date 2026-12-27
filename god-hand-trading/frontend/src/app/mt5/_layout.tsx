@@ -14,6 +14,7 @@ const Database = lazy(() => import("./database"));
 const ReplayTrades = lazy(() => import("./replay"));
 const ReplayOriginal = lazy(() => import("./replay-original"));
 const SimulationOfDead = lazy(() => import("./simulation"));
+const CaseFinder = lazy(() => import("./case-finder"));
 const StrategyGuide = lazy(() => import("./strategy-guide"));
 const StrategyGuidePivot = lazy(() => import("./strategy-guide-pivot"));
 const StrategyGuideChoch = lazy(() => import("./strategy-guide-choch"));
@@ -33,6 +34,7 @@ const pages = [
   { path: "/mt5/replay", Component: ReplayTrades },
   { path: "/mt5/replay-original", Component: ReplayOriginal },
   { path: "/mt5/simulation", Component: SimulationOfDead },
+  { path: "/mt5/case-finder", Component: CaseFinder },
   { path: "/mt5/strategy-guide", Component: StrategyGuide },
   { path: "/mt5/strategy-guide/pivot", Component: StrategyGuidePivot },
   { path: "/mt5/strategy-guide/choch", Component: StrategyGuideChoch },
@@ -67,7 +69,8 @@ export default function MT5Layout() {
     location.pathname === "/mt5/performance" ||
     location.pathname === "/mt5/replay" ||
     location.pathname === "/mt5/replay-original" ||
-    location.pathname === "/mt5/simulation";
+    location.pathname === "/mt5/simulation" ||
+    location.pathname === "/mt5/case-finder";
 
   useEffect(() => {
     setMounted(prev => {

@@ -74,7 +74,7 @@ export const LlmAndActivePanel = memo(function LlmAndActivePanel({
               onClick={() => setIsPositionsPanelOpen((open) => !open)}
               aria-expanded={isPositionsPanelOpen}
               aria-controls="replay-positions-panel"
-              className="flex w-full cursor-pointer items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
+              className="flex w-full cursor-pointer select-none caret-transparent items-center justify-between gap-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/70"
             >
               <span className="flex items-center gap-2 text-xl font-bold text-slate-900">
                 <span className="h-2.5 w-2.5 rounded-full bg-sky-600 shadow-sm" />
@@ -91,10 +91,13 @@ export const LlmAndActivePanel = memo(function LlmAndActivePanel({
                     <span className="font-bold text-rose-700">{activePositions.filter(p => p.is_rejected).length}</span> rejected
                   </span>
                 )}
-                <span className="flex items-center gap-1.5 rounded border border-blue-200 bg-[#F0F6FF]/60 px-2 py-1 text-[10px] font-semibold text-slate-500">
-                  {isPositionsPanelOpen ? "Tutup Panel" : "Buka Panel"}
+                <span
+                  aria-label={isPositionsPanelOpen ? "Tutup Panel" : "Buka Panel"}
+                  title={isPositionsPanelOpen ? "Tutup Panel" : "Buka Panel"}
+                  className="flex h-6 w-6 items-center justify-center rounded border border-blue-200 bg-[#F0F6FF]/60 text-slate-500"
+                >
                   <ChevronDown
-                    className={cn("h-3 w-3 transition-transform duration-200", isPositionsPanelOpen && "rotate-180")}
+                    className={cn("h-3.5 w-3.5 transition-transform duration-200", isPositionsPanelOpen && "rotate-180")}
                     aria-hidden="true"
                   />
                 </span>

@@ -202,7 +202,7 @@ export function simulateThreeBrainTradeOutcome(
 ) {
   const managementParams = { ...params, ...config.managementOverrides };
   const baseline = simulateTrailingSLTP(trade, candles, currentCandleTime, structures, managementParams);
-  if (!baseline.isClosedSimulated || baseline.exitTimeSimulated == null) return baseline;
+  const limitTime = baseline.exitTimeSimulated ?? currentCandleTime;
 
   const entryPrice = trade.entry_price ?? 0;
   const lotSize = getEffectiveLotSize(trade, params);
@@ -228,7 +228,7 @@ export function simulateThreeBrainTradeOutcome(
 
   for (let index = startIndex; index < candles.length; index += 1) {
     const candle = candles[index];
-    if (candle.time >= baseline.exitTimeSimulated) break;
+    if (baseline.isClosedSimulated ? candle.time >= limitTime : candle.time > limitTime) break;
 
     const adaptiveStopHit = isBuy ? candle.low <= adaptiveStop : candle.high >= adaptiveStop;
     if (adaptiveStopHit && adaptiveStop !== baseline.initialSL) {
@@ -263,7 +263,8 @@ export function simulateThreeBrainTradeOutcome(
     const profitGivebackRatio = diagnostics.maxFloatingNetProfit > 0
       ? diagnostics.profitGiveback / diagnostics.maxFloatingNetProfit
       : 0;
-    const protectionReached = (isBuy ? candle.high - entryPrice : entryPrice - candle.low) >= breakevenTrigger;
+    const protectionReached = Boolean(managementParams.enable_breakeven)
+      && (isBuy ? candle.high - entryPrice : entryPrice - candle.low) >= breakevenTrigger;
     const isWeak = continuation.score < config.weakScoreThreshold;
     const reversalEvidence = continuation.state === "REVERSAL_CONFIRMED" || isWeak;
     const isAdverseReversal = reversalEvidence && (!config.requireAdverseStructure || !structureAligned);
@@ -313,6 +314,17 @@ export function simulateThreeBrainTradeOutcome(
         exitTimeSimulated: candle.time,
         threeBrainDiagnostics: diagnostics,
       };
+    }
+  }
+
+  if (!baseline.isClosedSimulated && adaptiveStop !== baseline.initialSL) {
+    const tighterSL = isBuy ? Math.max(baseline.sl, adaptiveStop) : Math.min(baseline.sl, adaptiveStop);
+    if (tighterSL !== baseline.sl) {
+      const lastSl = baseline.slHistory.at(-1);
+      const slHistory = lastSl != null && Math.abs(tighterSL - lastSl) >= 0.01
+        ? [...baseline.slHistory, tighterSL]
+        : baseline.slHistory;
+      return { ...baseline, sl: tighterSL, slHistory, threeBrainDiagnostics: diagnostics };
     }
   }
 

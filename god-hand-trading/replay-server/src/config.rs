@@ -20,7 +20,23 @@ pub struct AppConfig {
 impl AppConfig {
     pub fn load() -> Self {
         // Load god-hand-trading/backend/.env first (contains both PG* and MINIO_*), then fallback to ../.env (never log secrets)
-        let _ = dotenvy::from_filename("../backend/.env");
+        if dotenvy::from_filename("../backend/.env").is_err() {
+            if let Ok(text) = std::fs::read_to_string("../backend/.env") {
+                for line in text.lines() {
+                    let t = line.trim();
+                    if t.is_empty() || t.starts_with('#') {
+                        continue;
+                    }
+                    if let Some((k, v)) = t.split_once('=') {
+                        let k = k.trim();
+                        let v = v.trim().trim_matches('"').trim_matches('\'');
+                        if !k.is_empty() && env::var_os(k).is_none() {
+                            env::set_var(k, v);
+                        }
+                    }
+                }
+            }
+        }
         let _ = dotenvy::from_filename("../.env");
         let _ = dotenvy::dotenv();
 

@@ -31,6 +31,7 @@ export default [
       route("/replay-wasm", "app/mt5/replay-wasm.tsx"),
       route("/replay-original", "app/mt5/replay-original.tsx"),
       route("/simulation", "app/mt5/simulation.tsx"),
+      route("/case-finder", "app/mt5/case-finder.tsx"),
       route("/strategy-guide", "app/mt5/strategy-guide.tsx"),
       route("/strategy-guide/pivot", "app/mt5/strategy-guide-pivot.tsx"),
       route("/strategy-guide/choch", "app/mt5/strategy-guide-choch.tsx"),

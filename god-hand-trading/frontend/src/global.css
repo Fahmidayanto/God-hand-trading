@@ -151,6 +151,11 @@
     box-sizing: border-box;
   }
 
+  /* Hide blinking text caret on non-editable UI (e.g. browser Caret Browsing / F7) */
+  *:not(input):not(textarea):not(select):not([contenteditable="true"]) {
+    caret-color: transparent;
+  }
+
   /* Custom Premium Scrollbar globally */
   ::-webkit-scrollbar {
     width: 6px;

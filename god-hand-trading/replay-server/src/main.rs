@@ -8,9 +8,9 @@ use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse, Json, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::ServeDir;
 
@@ -900,6 +900,265 @@ async fn get_database_stats(
     }))).into_response()
 }
 
+#[derive(Debug, Deserialize)]
+struct CasesQuery {
+    #[serde(default = "default_symbol")]
+    symbol: String,
+    #[serde(default = "default_case_year")]
+    year: i32,
+}
+fn default_case_year() -> i32 { 2026 }
+
+#[derive(Debug, Deserialize)]
+struct CaseChartQuery {
+    #[serde(default = "default_symbol")]
+    symbol: String,
+    anchor_time: i64,
+    bos_time: i64,
+    #[serde(default = "default_case_pad")]
+    bars_left: usize,
+    #[serde(default = "default_case_pad")]
+    bars_right: usize,
+}
+fn default_case_pad() -> usize { 80 }
+
+#[derive(Debug, Serialize)]
+struct CaseTradeItem {
+    ticket: i64,
+    direction: String,
+    entry_time: i64,
+    exit_time: Option<i64>,
+    entry_price: f64,
+    exit_price: Option<f64>,
+    sl: Option<f64>,
+    tp: Option<f64>,
+    net_profit: f64,
+    session: Option<String>,
+    choch_time: i64,
+    choch_price: f64,
+    choch_anchor_time: i64,
+    bos_time: i64,
+    bos_price: f64,
+    bos_anchor_time: i64,
+    bars_choch_to_bos: i64,
+    pre_move_usd: f64,
+    mfe_usd: f64,
+    mfe_ratio_pct: f64,
+}
+
+fn calc_ema(closes: &[f64], period: usize) -> Vec<Option<f64>> {
+    let mut out = vec![None; closes.len()];
+    if closes.is_empty() || period == 0 {
+        return out;
+    }
+    let k = 2.0 / (period as f64 + 1.0);
+    let mut ema = closes[0];
+    out[0] = Some(ema);
+    for i in 1..closes.len() {
+        ema = closes[i] * k + ema * (1.0 - k);
+        out[i] = Some(ema);
+    }
+    out
+}
+
+async fn get_late_bos_cases(
+    State(store): State<Arc<HybridStore>>,
+    Query(q): Query<CasesQuery>,
+) -> impl IntoResponse {
+    let symbol = match HybridStore::normalize_symbol(&q.symbol) {
+        Ok(s) => s,
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e }))).into_response(),
+    };
+    let Some(start) = NaiveDate::from_ymd_opt(q.year, 1, 1).and_then(|d| d.and_hms_opt(0, 0, 0)) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "invalid year" }))).into_response();
+    };
+    let Some(end_excl) = NaiveDate::from_ymd_opt(q.year + 1, 1, 1).and_then(|d| d.and_hms_opt(0, 0, 0)) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "invalid year" }))).into_response();
+    };
+
+    let (candles_res, structs_res, trades_res) = tokio::join!(
+        store.fetch_candles(symbol, "M15", start, end_excl),
+        store.fetch_structures(symbol, "M15", start, end_excl),
+        store.fetch_backtest_results(symbol, start, end_excl),
+    );
+    let candles = match candles_res { Ok(v) => v, Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e }))).into_response() };
+    let structs = match structs_res { Ok(v) => v, Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e }))).into_response() };
+    let trades = match trades_res { Ok(v) => v, Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e }))).into_response() };
+
+    let mut time_to_idx: HashMap<i64, usize> = HashMap::with_capacity(candles.len());
+    for (i, c) in candles.iter().enumerate() {
+        time_to_idx.insert(c.time, i);
+    }
+
+    let mut trade_by_entry: HashMap<i64, &store::TradeDto> = HashMap::new();
+    for t in &trades {
+        if !t.status.eq_ignore_ascii_case("EXECUTED") { continue; }
+        let is_bos1 = t.entry_structure.as_deref().map(|s| s.eq_ignore_ascii_case("BoS_1")).unwrap_or(false);
+        if !is_bos1 { continue; }
+        if let Some(et) = t.entry_time {
+            trade_by_entry.insert(et, t);
+        }
+    }
+
+    let mut last_hh_time: Option<(i64, f64)> = None;
+    let mut last_ll_time: Option<(i64, f64)> = None;
+    let mut last_choch: Option<(&store::StructureDto, i64)> = None;
+    let mut bos_anchor: Option<i64> = None;
+    let mut cases: Vec<CaseTradeItem> = Vec::new();
+    let mut total_bos1 = 0usize;
+
+    for s in &structs {
+        let etype = s.event_type.to_uppercase();
+        if etype == "HH" {
+            last_hh_time = Some((s.time, s.price));
+            if let Some((ch, _)) = last_choch {
+                if ch.direction.eq_ignore_ascii_case("BULLISH") {
+                    bos_anchor = Some(s.time);
+                }
+            }
+        } else if etype == "LL" {
+            last_ll_time = Some((s.time, s.price));
+            if let Some((ch, _)) = last_choch {
+                if ch.direction.eq_ignore_ascii_case("BEARISH") {
+                    bos_anchor = Some(s.time);
+                }
+            }
+        } else if etype == "CHOCH" {
+            let anchor = if s.direction.eq_ignore_ascii_case("BULLISH") {
+                last_hh_time.map(|(t, _)| t).unwrap_or(s.time)
+            } else {
+                last_ll_time.map(|(t, _)| t).unwrap_or(s.time)
+            };
+            last_choch = Some((s, anchor));
+            bos_anchor = None;
+        } else if etype == "BOS" {
+            if let Some((ch, ch_anchor)) = last_choch {
+                if ch.direction.eq_ignore_ascii_case(&s.direction) {
+                    if let (Some(&ic), Some(&ib)) = (time_to_idx.get(&ch.time), time_to_idx.get(&s.time)) {
+                        let entry_ts = candles.get(ib + 1).map(|c| c.time);
+                        if let Some(et) = entry_ts {
+                            if let Some(tr) = trade_by_entry.get(&et) {
+                                total_bos1 += 1;
+                                let entry_price = tr.entry_price.unwrap_or(0.0);
+                                let is_bull = s.direction.eq_ignore_ascii_case("BULLISH");
+                                let pre_move = if is_bull { entry_price - ch.price } else { ch.price - entry_price };
+                                let mfe = tr.max_favorable_points.unwrap_or(0.0) / 100.0;
+                                if pre_move > 0.0 && mfe < pre_move * 0.5 {
+                                    let b_anchor = bos_anchor.unwrap_or_else(|| {
+                                        if is_bull { last_hh_time.map(|(t, _)| t).unwrap_or(s.time) }
+                                        else { last_ll_time.map(|(t, _)| t).unwrap_or(s.time) }
+                                    });
+                                    let bars_choch_to_swing = time_to_idx
+                                        .get(&b_anchor)
+                                        .map(|&isw| (isw as i64) - (ic as i64))
+                                        .unwrap_or((ib as i64) - (ic as i64));
+                                    cases.push(CaseTradeItem {
+                                        ticket: tr.ticket,
+                                        direction: if is_bull { "BUY".into() } else { "SELL".into() },
+                                        entry_time: et,
+                                        exit_time: tr.exit_time,
+                                        entry_price,
+                                        exit_price: tr.exit_price,
+                                        sl: tr.sl,
+                                        tp: tr.tp,
+                                        net_profit: tr.net_profit.unwrap_or(0.0),
+                                        session: tr.session.clone(),
+                                        choch_time: ch.time,
+                                        choch_price: ch.price,
+                                        choch_anchor_time: ch_anchor,
+                                        bos_time: s.time,
+                                        bos_price: s.price,
+                                        bos_anchor_time: b_anchor,
+                                        bars_choch_to_bos: bars_choch_to_swing,
+                                        pre_move_usd: (pre_move * 100.0).round() / 100.0,
+                                        mfe_usd: (mfe * 100.0).round() / 100.0,
+                                        mfe_ratio_pct: ((mfe / pre_move) * 100.0).round(),
+                                    });
+                                }
+                            }
+                        }
+                    }
+                    last_choch = None;
+                    bos_anchor = None;
+                }
+            }
+        }
+    }
+
+    let wins = cases.iter().filter(|c| c.net_profit > 0.0).count();
+    let total_net: f64 = cases.iter().map(|c| c.net_profit).sum();
+    (StatusCode::OK, Json(serde_json::json!({
+        "symbol": symbol,
+        "year": q.year,
+        "total_bos1": total_bos1,
+        "count": cases.len(),
+        "wins": wins,
+        "losses": cases.len().saturating_sub(wins),
+        "total_net_profit": (total_net * 100.0).round() / 100.0,
+        "cases": cases,
+    }))).into_response()
+}
+
+async fn get_case_chart(
+    State(store): State<Arc<HybridStore>>,
+    Query(q): Query<CaseChartQuery>,
+) -> impl IntoResponse {
+    let symbol = match HybridStore::normalize_symbol(&q.symbol) {
+        Ok(s) => s,
+        Err(e) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": e }))).into_response(),
+    };
+    let pad_left_sec = (q.bars_left as i64 + 260) * 900 + 4 * 86400; // weekend + EMA200 warmup
+    let pad_right_sec = (q.bars_right as i64 + 10) * 900 + 4 * 86400;
+    let start_ts = q.anchor_time.min(q.bos_time) - pad_left_sec;
+    let end_ts = q.anchor_time.max(q.bos_time) + pad_right_sec;
+
+    let Some(start) = Utc.timestamp_opt(start_ts, 0).single().map(|d| d.naive_utc()) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "invalid anchor_time" }))).into_response();
+    };
+    let Some(end_excl) = Utc.timestamp_opt(end_ts, 0).single().map(|d| d.naive_utc()) else {
+        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({ "error": "invalid bos_time" }))).into_response();
+    };
+
+    let candles = match store.fetch_candles(symbol, "M15", start, end_excl).await {
+        Ok(v) => v,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e }))).into_response(),
+    };
+    if candles.is_empty() {
+        return (StatusCode::OK, Json(serde_json::json!({ "candles": [] }))).into_response();
+    }
+
+    let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
+    let ema20 = calc_ema(&closes, 20);
+    let ema50 = calc_ema(&closes, 50);
+    let ema200_calc = calc_ema(&closes, 200);
+
+    let anchor_idx = candles.iter().position(|c| c.time >= q.anchor_time).unwrap_or(0);
+    let bos_idx = candles.iter().position(|c| c.time >= q.bos_time).unwrap_or(candles.len().saturating_sub(1));
+    let slice_start = anchor_idx.saturating_sub(q.bars_left);
+    let slice_end = (bos_idx + q.bars_right + 1).min(candles.len());
+
+    let out: Vec<serde_json::Value> = (slice_start..slice_end).map(|i| {
+        let c = &candles[i];
+        let e200 = c.ema200.or(ema200_calc[i]);
+        serde_json::json!({
+            "time": c.time,
+            "open": c.open,
+            "high": c.high,
+            "low": c.low,
+            "close": c.close,
+            "ema20": ema20[i],
+            "ema50": ema50[i],
+            "ema200": e200,
+        })
+    }).collect();
+
+    (StatusCode::OK, Json(serde_json::json!({
+        "symbol": symbol,
+        "timeframe": "M15",
+        "candles": out,
+    }))).into_response()
+}
+
 #[tokio::main]
 async fn main() {
     let cfg = AppConfig::load();
@@ -926,6 +1185,8 @@ async fn main() {
         .route("/api/v1/health", get(health))
         .route("/api/v1/trading/replay", get(get_replay))
         .route("/api/v1/trading/replay/clear-cache", post(clear_replay_cache))
+        .route("/api/v1/cases/late-bos-exhaustion", get(get_late_bos_cases))
+        .route("/api/v1/cases/chart", get(get_case_chart))
         .route("/api/v1/trading/pattern-candles", get(get_pattern_candles))
         .route("/api/v1/scenarios", get(get_scenarios))
         .route("/api/v1/database/stats", get(get_database_stats))

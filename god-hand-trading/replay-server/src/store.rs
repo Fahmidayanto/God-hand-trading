@@ -64,6 +64,8 @@ pub struct TradeDto {
     pub spread_cost: f64,
     pub commission: f64,
     pub swap: f64,
+    pub entry_structure: Option<String>,
+    pub max_favorable_points: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -502,14 +504,19 @@ impl HybridStore {
         start: NaiveDateTime,
         end_excl: NaiveDateTime,
     ) -> Result<Vec<TradeDto>, String> {
+        // Unified source of truth: always use backtest_results.parquet (matches Trades & Case Finder)
+        self.fetch_backtest_results(symbol, start, end_excl).await
+    }
+
+    pub async fn fetch_backtest_results(
+        &self,
+        symbol: &str,
+        start: NaiveDateTime,
+        end_excl: NaiveDateTime,
+    ) -> Result<Vec<TradeDto>, String> {
         let start_ts = Utc.from_utc_datetime(&start).timestamp();
         let end_ts = Utc.from_utc_datetime(&end_excl).timestamp();
-        let filename = if symbol == "XAUUSD" {
-            "backtest_results_history.parquet"
-        } else {
-            "backtest_results.parquet"
-        };
-        let key = format!("backtest_results/symbol={}/dataset=dev_bot_v1/{}", symbol, filename);
+        let key = format!("backtest_results/symbol={}/dataset=dev_bot_v1/backtest_results.parquet", symbol);
         let mut out = Vec::new();
 
         if let Ok(Some(bytes)) = self.get_parquet_bytes(&key).await {
@@ -531,6 +538,8 @@ impl HybridStore {
                     let sp_col = col_by_name_ci(batch, &["Spread_Cost"]);
                     let cm_col = col_by_name_ci(batch, &["Commission"]);
                     let sw_col = col_by_name_ci(batch, &["Swap"]);
+                    let es_col = col_by_name_ci(batch, &["EntryStructure"]);
+                    let mfe_col = col_by_name_ci(batch, &["MaxFavorablePoints"]);
 
                     for i in 0..batch.num_rows() {
                         let Some(et) = et_col.and_then(|a| get_timestamp_sec(a, i)) else { continue };
@@ -554,43 +563,9 @@ impl HybridStore {
                             spread_cost: sp_col.and_then(|a| get_f64(a, i)).unwrap_or(0.0),
                             commission: cm_col.and_then(|a| get_f64(a, i)).unwrap_or(0.0),
                             swap: sw_col.and_then(|a| get_f64(a, i)).unwrap_or(0.0),
+                            entry_structure: es_col.and_then(|a| get_str(a, i)).map(|s| s.trim().to_string()),
+                            max_favorable_points: mfe_col.and_then(|a| get_i64(a, i).map(|v| v as f64).or_else(|| get_f64(a, i))),
                         });
-                    }
-                }
-            }
-        }
-
-        let (ay, am) = Self::active_month();
-        if let Some(active_start) = NaiveDate::from_ymd_opt(ay, am, 1).and_then(|d| d.and_hms_opt(0, 0, 0)) {
-            if symbol == "XAUUSD" && end_excl > active_start && self.cfg.neon_configured() {
-                let neon_start = start.max(active_start);
-                if let Ok(client) = self.connect_neon().await {
-                    let sql = "SELECT ticket, type, status, reject_reason, entry_price, exit_price, sl, tp, \
-                               net_profit, session, entry_time, exit_time, lot_size, spread_cost, commission, swap \
-                               FROM backtest_results_xauusd WHERE entry_time >= $1 AND entry_time < $2 ORDER BY entry_time ASC";
-                    if let Ok(rows) = client.query(sql, &[&neon_start, &end_excl]).await {
-                        for r in rows {
-                            let et: Option<NaiveDateTime> = r.try_get(10).ok().flatten();
-                            let xt: Option<NaiveDateTime> = r.try_get(11).ok().flatten();
-                            out.push(TradeDto {
-                                ticket: r.try_get::<_, i64>(0).or_else(|_| r.try_get::<_, i32>(0).map(i64::from)).unwrap_or(0),
-                                trade_type: r.try_get::<_, Option<String>>(1).ok().flatten().unwrap_or_default(),
-                                status: r.try_get::<_, Option<String>>(2).ok().flatten().unwrap_or_else(|| "EXECUTED".into()).trim().to_string(),
-                                reject_reason: r.try_get::<_, Option<String>>(3).ok().flatten().map(|s| s.trim().to_string()),
-                                entry_price: r.try_get::<_, Option<f64>>(4).ok().flatten(),
-                                exit_price: r.try_get::<_, Option<f64>>(5).ok().flatten(),
-                                sl: r.try_get::<_, Option<f64>>(6).ok().flatten(),
-                                tp: r.try_get::<_, Option<f64>>(7).ok().flatten(),
-                                net_profit: r.try_get::<_, Option<f64>>(8).ok().flatten(),
-                                session: r.try_get::<_, Option<String>>(9).ok().flatten(),
-                                entry_time: et.map(|d| Utc.from_utc_datetime(&d).timestamp()),
-                                exit_time: xt.map(|d| Utc.from_utc_datetime(&d).timestamp()),
-                                lot_size: r.try_get::<_, Option<f64>>(12).ok().flatten(),
-                                spread_cost: r.try_get::<_, Option<f64>>(13).ok().flatten().unwrap_or(0.0),
-                                commission: r.try_get::<_, Option<f64>>(14).ok().flatten().unwrap_or(0.0),
-                                swap: r.try_get::<_, Option<f64>>(15).ok().flatten().unwrap_or(0.0),
-                            });
-                        }
                     }
                 }
             }

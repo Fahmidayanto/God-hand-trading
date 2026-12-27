@@ -238,7 +238,7 @@ test("closes protected profit after two weak adverse candles", () => {
     trade,
     candles,
     [bullishStructure, { ...bearishStructure, time: 2800 }],
-    { ...params, enable_breakeven: false, breakeven_trigger: 5, initial_tp_dist: 7, tp_trigger: 0 },
+    { ...params, enable_breakeven: true, breakeven_trigger: 5, initial_tp_dist: 7, tp_trigger: 0 },
     4600,
     { ...testThreeBrainConfig, adverseConfirmationCandles: 2, minimumExitNetProfit: 25 },
   );
@@ -262,7 +262,7 @@ test("keeps Three-Brain exit parameters separate from original strategy params",
     trade,
     candles,
     [bullishStructure, { ...bearishStructure, time: 2800 }],
-    { ...params, enable_breakeven: false, breakeven_trigger: 5, initial_tp_dist: 7, tp_trigger: 0 },
+    { ...params, enable_breakeven: true, breakeven_trigger: 5, initial_tp_dist: 7, tp_trigger: 0 },
     5500,
     { ...testThreeBrainConfig, adverseConfirmationCandles: 3, minimumExitNetProfit: 25 },
   );

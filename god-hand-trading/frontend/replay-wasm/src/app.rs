@@ -822,9 +822,17 @@ pub fn ReplayApp(api_base_url: String, initial_symbol: String) -> impl IntoView 
                             let bias_cls = if r.bias.direction == "BULLISH" { "text-emerald-700" } else if r.bias.direction == "BEARISH" { "text-rose-700" } else { "text-slate-700" };
                             view! {
                                 <div class="absolute top-8 right-24 z-20 w-72 rounded-xl border border-cyan-200 bg-white/95 backdrop-blur-md p-3 shadow-xl text-[11px] font-mono">
-                                    <div class="flex items-center justify-between border-b border-slate-100 pb-1.5 mb-1.5">
+                                    <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 mb-1.5">
                                         <span class="font-sans font-bold text-cyan-800 uppercase tracking-wider text-[10px]">"Target Radar HUD"</span>
-                                        <span class=format!("font-bold {}", bias_cls)>{format!("{} ({:+})", r.bias.direction, r.bias.score)}</span>
+                                        <div class="flex items-center gap-1.5">
+                                            <span class=format!("font-bold {}", bias_cls)>{format!("{} ({:+})", r.bias.direction, r.bias.score)}</span>
+                                            <button
+                                                type="button"
+                                                aria-label="Close Target Radar HUD"
+                                                class="text-slate-400 hover:text-slate-700 font-sans font-bold cursor-pointer px-1"
+                                                on:click=move |_| show_radar.set(false)
+                                            >"x"</button>
+                                        </div>
                                     </div>
                                     <div class="text-[10px] text-slate-500 mb-2">{format!("Bull {}% / Bear {}% | ATR {:.*}", r.bias.bullish_share, r.bias.bearish_share, dec, r.atr)}</div>
                                     <div class="font-sans font-bold text-emerald-700 text-[10px] uppercase">"UP Magnets"</div>
