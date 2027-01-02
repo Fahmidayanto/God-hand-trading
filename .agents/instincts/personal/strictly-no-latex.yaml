@@ -1,0 +1,24 @@
+---
+id: strictly-no-latex
+trigger: "when formatting mathematical formulas, calculations, trading units, pips, or technical metrics in text"
+confidence: 0.95
+domain: "communication-style"
+source: "user-correction"
+scope: project
+project_name: "God-hand-trading"
+---
+
+# Strictly No LaTeX / KaTeX Formatting
+
+## Action
+Never use LaTeX or KaTeX syntax (such as `\times`, `\ge`, `\le`, `\mathbf`, `\text{...}`, `$`, or `$$`) in user-facing communications.
+Always write calculations, mathematical operations, and parameters in clean plain text.
+
+## Standard Formats
+- Multiplication: `3 x ATR(14)` (NOT `3 \times \text{ATR(14)}`)
+- Greater than or equal: `>= 300 USD` (NOT `\ge 300`)
+- Less than or equal: `<= 1000 poin` (NOT `\le 1000`)
+- Pip calculations: `27,26 x 10 = 272,6 Pips`
+
+## Evidence
+- Explicit user instruction and rule enforcement on 2026-08-19.
