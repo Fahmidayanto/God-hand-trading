@@ -361,7 +361,12 @@ function TransactionDetailModalInner({
                         </thead>
                         <tbody className="divide-y divide-blue-200/70 text-slate-800">
                           {[...selectedMonthTrades]
-                            .sort((a, b) => (a.entry_time || "").localeCompare(b.entry_time || ""))
+                            .sort((a, b) => {
+                              const ta = a.entry_time ?? "";
+                              const tb = b.entry_time ?? "";
+                              if (typeof ta === "number" && typeof tb === "number") return ta - tb;
+                              return String(ta).localeCompare(String(tb));
+                            })
                             .map((trade) => {
                               const isWin = (trade.net_profit ?? 0) >= 0;
                               return (

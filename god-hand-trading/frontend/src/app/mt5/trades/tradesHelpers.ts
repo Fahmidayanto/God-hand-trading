@@ -262,9 +262,12 @@ export function computeMonthlyModalSummary(trades: MonthlyTradeDetail[]): {
   const wins = trades.filter((t) => t.net_profit > 0).length;
   const winRate = totalTrades > 0 ? (wins / totalTrades) * 100 : 0;
   const netPnl = trades.reduce((sum, t) => sum + t.net_profit, 0);
-  const sortedTrades = [...trades].sort((a, b) =>
-    (a.entry_time || "").localeCompare(b.entry_time || "")
-  );
+  const sortedTrades = [...trades].sort((a, b) => {
+    const ta = a.entry_time ?? "";
+    const tb = b.entry_time ?? "";
+    if (typeof ta === "number" && typeof tb === "number") return ta - tb;
+    return String(ta).localeCompare(String(tb));
+  });
   return { totalTrades, winRate, netPnl, sortedTrades };
 }
 

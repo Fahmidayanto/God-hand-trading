@@ -121,14 +121,14 @@ export function ErrorBoundary() {
   );
 }
 
+const particlesInit = async (engine: Engine) => {
+  await loadSlim(engine);
+};
+
 export default function Root() {
   const location = useLocation();
   const isRootRedirect = location.pathname === "/";
   const isMT5 = location.pathname.startsWith("/mt5");
-
-  const particlesInit = async (engine: Engine) => {
-    await loadSlim(engine);
-  };
 
   return (
     <ParticlesProvider init={particlesInit}>

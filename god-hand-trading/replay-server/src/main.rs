@@ -247,7 +247,7 @@ async fn get_replay_months(
         Ok(s) => s,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
-    let start = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+    let start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     match store.fetch_candles(norm_sym, "H4", start, end_excl).await {
         Ok(candles) => (StatusCode::OK, Json(HybridStore::build_available_months(&candles))).into_response(),
@@ -304,7 +304,7 @@ async fn get_backtest_chart_data(
         (c - Duration::days(90), c + Duration::days(90), "window".to_string())
     } else if q.mode == "full" {
         let fd = q.from_date.as_deref().unwrap_or("2020-01-01");
-        let s = NaiveDate::parse_from_str(fd, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+        let s = NaiveDate::parse_from_str(fd, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
         (s, Utc::now().date_naive() + Duration::days(30), "full".to_string())
     } else {
         let s = q.from_date.as_deref()
@@ -343,7 +343,7 @@ async fn get_backtest_chart_data_stream(
     };
     let tf_upper = q.timeframe.to_uppercase();
     let fd = q.from_date.as_deref().unwrap_or("2020-01-01");
-    let start_date = NaiveDate::parse_from_str(fd, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+    let start_date = NaiveDate::parse_from_str(fd, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
     let start = start_date.and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(30)).and_hms_opt(0, 0, 0).unwrap();
     match store.fetch_candles(norm_sym, &tf_upper, start, end_excl).await {
@@ -389,7 +389,7 @@ async fn get_trades_history(
         Ok(s) => s,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
-    let start = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+    let start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     let _days = q.days.clamp(1, 365);
     match store.fetch_trades(norm_sym, start, end_excl).await {
@@ -438,7 +438,7 @@ async fn get_monthly_pnl(
         Ok(s) => s,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
-    let start = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+    let start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     match store.fetch_trades(norm_sym, start, end_excl).await {
         Ok(rows) => {
@@ -621,7 +621,7 @@ async fn get_backtest_available_years(
         Ok(s) => s,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
-    let start = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+    let start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     match store.fetch_trades(norm_sym, start, end_excl).await {
         Ok(rows) => {
@@ -648,7 +648,7 @@ async fn get_backtest_summary(
         Ok(s) => s,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
-    let start = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+    let start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     match store.fetch_trades(norm_sym, start, end_excl).await {
         Ok(rows) => {
@@ -706,7 +706,7 @@ async fn get_rongsokan_trades(
         Ok(s) => s,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
-    let start = NaiveDate::from_ymd_opt(2020, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
+    let start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap().and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     match store.fetch_trades(norm_sym, start, end_excl).await {
         Ok(rows) => {
@@ -726,7 +726,7 @@ async fn get_rongsokan_structure_lines(
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({ "detail": e }))).into_response(),
     };
     let fd = q.from_date.as_deref().unwrap_or("2020-01-01");
-    let start_date = NaiveDate::parse_from_str(fd, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2020, 1, 1).unwrap());
+    let start_date = NaiveDate::parse_from_str(fd, "%Y-%m-%d").unwrap_or_else(|_| NaiveDate::from_ymd_opt(2000, 1, 1).unwrap());
     let start = start_date.and_hms_opt(0, 0, 0).unwrap();
     let end_excl = (Utc::now().date_naive() + Duration::days(32)).and_hms_opt(0, 0, 0).unwrap();
     let tf_upper = q.timeframe.to_uppercase();

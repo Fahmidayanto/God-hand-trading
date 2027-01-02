@@ -155,6 +155,12 @@ test("computeMonthlyModalSummary computes net_profit, winRate, and sorts by entr
   assert.equal(summary.winRate, 50);
   assert.equal(summary.netPnl, 100);
   assert.equal(summary.sortedTrades[0].ticket, 1);
+
+  const numericSummary = computeMonthlyModalSummary([
+    { ticket: 20, type: "SELL", entry_price: 2610, exit_price: 2620, net_profit: -10, entry_time: 1770710400 as unknown as string, exit_time: 1770714000 as unknown as string },
+    { ticket: 10, type: "BUY", entry_price: 2600, exit_price: 2615, net_profit: 50, entry_time: 1769932800 as unknown as string, exit_time: 1769936400 as unknown as string },
+  ]);
+  assert.equal(numericSummary.sortedTrades[0].ticket, 10);
 });
 
 test("date/binary helpers and structure overlay line builder preserve structure rules", () => {
